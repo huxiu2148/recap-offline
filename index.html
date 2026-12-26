@@ -325,7 +325,7 @@ function showSync(){ const el=$('sync'); if(!el) return; if(typeof Warm!=='undef
   const hm=t=>{ const d=new Date(t); return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }; let t;
   if(Cloud.err) t='<span class="err">手機儲存失敗（'+Cloud.err+'），先不要關掉頁面，改動任何一項會再試一次。</span>';
   else if(Cloud.saving||Cloud.dirty||Cloud.busy) t='儲存中…'+(Cloud.busy?'還有 '+Cloud.busy+' 個素材在上傳，先不要關掉頁面':'');
-  else t='進度已存在手機'+(Cloud.savedAt?'（'+hm(Cloud.savedAt)+'）':'')+'，換裝置或隔天打開都會在。';
+  else t='進度已存在手機'+(Cloud.savedAt?'（'+hm(Cloud.savedAt)+'）':'')+'，沒網路、隔天打開都會在（只在這支手機上）。';
   if(Cloud.usage&&Cloud.usage.maxBytes) t+=' 空間已用 '+Math.round(Cloud.usage.bytes/1048576)+' / '+Math.round(Cloud.usage.maxBytes/1048576)+' MB。'; el.innerHTML=t; }
 async function cloudUsage(){ if(!Cloud.ok) return; try{ const r=await Cloud.assets.list(); Cloud.usage=r.usage; }catch(e){} showSync(); }
 /* iPhone/iPad and Safari: a file read back from this device's storage often won't play in a <video>/<audio> (error 4, "not supported").
