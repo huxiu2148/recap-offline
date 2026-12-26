@@ -1,0 +1,1123 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>recap 離線編輯器</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="recap">
+<meta name="theme-color" content="#e84828">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Sora:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* layout idea: one phone-width column of numbered steps; the beat strip (one cell per slot) is the page's signature element */
+:root{
+  --bg:#f4f3f6; --panel:#ffffff; --ink:#17161c; --muted:#6b6877; --line:#dedce5;
+  --down:#f0481f; --sect:#c99700; --beat:#3b63c4; --ok:#1d8a55; --warn:#b45309;
+  --display:"Sora","Noto Sans TC",system-ui,sans-serif; --body:"Noto Sans TC",system-ui,-apple-system,"PingFang TC",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0e0f14; --panel:#191a22; --ink:#f1f0f5; --muted:#9a98a8; --line:#2c2d39;
+  --down:#ff5a36; --sect:#ffd000; --beat:#6f95ee; --ok:#4ccb8b; --warn:#f0a24a; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#0e0f14; --panel:#191a22; --ink:#f1f0f5; --muted:#9a98a8; --line:#2c2d39;
+  --down:#ff5a36; --sect:#ffd000; --beat:#6f95ee; --ok:#4ccb8b; --warn:#f0a24a; color-scheme:dark;}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.55;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:0 auto;padding:20px 16px 80px;display:flex;flex-direction:column;gap:14px}
+header h1{font-family:var(--display);font-weight:800;font-size:26px;letter-spacing:.01em;margin:0}
+header p{margin:4px 0 0;color:var(--muted)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+h2{margin:0;font-size:16px;font-weight:700;display:flex;align-items:baseline;gap:8px}
+h2 .n{font-family:var(--display);font-weight:800;color:var(--down);font-size:18px;font-variant-numeric:tabular-nums}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.muted{color:var(--muted);font-size:13px}
+button,.filebtn,select{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:focus-visible,.filebtn:focus-within,select:focus-visible,input:focus-visible{outline:2px solid var(--beat);outline-offset:2px}
+[data-den]{line-height:1.25;padding:6px 10px} [data-den] small{font-size:11px;opacity:.75}
+button.primary,.filebtn.primary{background:var(--down);border-color:var(--down);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+button.on{border-color:var(--beat);color:var(--beat);font-weight:700}
+.filebtn{display:inline-flex;align-items:center;position:relative;overflow:hidden}
+.filebtn input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-family:var(--display);font-size:20px;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:12px}
+.pill{display:inline-block;font-size:12px;border-radius:99px;padding:2px 9px;border:1px solid currentColor}
+.pill.ok{color:var(--ok)} .pill.warn{color:var(--warn)}
+#strip{width:100%;height:56px;border-radius:8px;background:var(--bg);display:block;touch-action:none}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+#stage{position:relative;width:min(100%,300px);aspect-ratio:9/16;margin:0 auto;background:#000;border-radius:12px;overflow:hidden}
+#stage canvas{width:100%;height:100%;display:block}
+#stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+#stage video.sv{background:transparent;transform-origin:50% 50%;opacity:0;pointer-events:none}
+#stage video.sv.on{opacity:1}
+#seek{width:100%}
+#songTabs button{max-width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#songTabs:empty{display:none}
+.chk{display:inline-flex;gap:6px;align-items:center;font-size:13px;min-height:32px}
+.chk input{width:18px;height:18px}
+#list{position:relative;display:flex;flex-direction:column;gap:6px;max-height:min(62vh,640px);overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--line);padding-top:8px}
+.clip{display:grid;grid-template-columns:44px 1fr;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:6px}
+.clip.cur{border-color:var(--down)}
+.clip.unused{opacity:.5}
+.clip.gone{border-style:dashed}
+.clip.gone .ctl{justify-content:flex-start}
+.clip canvas,.clip .ph{width:44px;height:58px;border-radius:6px;background:var(--bg);object-fit:cover;display:block}
+.clip .meta{min-width:0}
+.clip .name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.nameRow{display:flex;align-items:center;gap:6px;min-width:0}
+.nameRow .pen{min-height:28px;padding:2px 8px;font-size:12px;flex:none}
+.clip .note1{font-weight:700}
+.clip .dt{font-variant-numeric:tabular-nums;color:var(--ink)}
+.clip .fname{color:var(--muted,#8d8b99);font-size:11px}
+.noteIn{font:inherit;font-size:14px;width:100%;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink)}
+.clip .when{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.clip .ctl{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:flex-end}
+.clip .ctl select{margin-right:auto}
+.clip.now{border-color:var(--down);box-shadow:0 0 0 2px var(--down) inset}
+.clip .meta{cursor:pointer}
+.clip .grip{touch-action:none;cursor:grab;min-width:40px;font-size:18px;line-height:1;user-select:none;-webkit-user-select:none}
+.clip.dragging{opacity:.55}
+.dropline{position:absolute;left:4px;right:4px;height:0;border-top:3px solid var(--down);border-radius:2px;pointer-events:none}
+#stageSlot{display:none}
+#stage.dock{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));width:min(28vw,112px);z-index:40;box-shadow:0 6px 24px rgba(0,0,0,.35);margin:0}
+#stage .mini{display:none}
+#stMsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;background:rgba(0,0,0,.6);color:#fff;padding:8px 14px;border-radius:999px;font-size:14px;white-space:nowrap;pointer-events:none}
+#stage.dock .mini{display:flex;position:absolute;left:0;right:0;bottom:0;justify-content:space-between;padding:4px;background:linear-gradient(transparent,rgba(0,0,0,.55));z-index:5}
+#stage .mini button{min-height:36px;min-width:36px;padding:4px 8px;color:#fff;border-color:rgba(255,255,255,.5);background:rgba(0,0,0,.35)}
+.clip .pos{width:64px;min-height:34px;font:inherit;font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:10px;padding:4px 6px;text-align:center}
+.clip button,.clip select{min-height:34px;padding:4px 8px;font-size:13px}
+.clip .tip{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;font-size:13px;line-height:1.45}
+.clip .tip span{flex:1 1 220px}
+.clip .tip.auto{color:var(--muted)}
+.clip .tip.adv{background:color-mix(in srgb,var(--sect) 14%,transparent);border-radius:8px;padding:6px 8px}
+.clip .tip.adv b{color:var(--ink)}
+#pvSongs{justify-content:center}
+#pvSongs button{min-width:44%;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pvSongs button.on{background:var(--beat);border-color:var(--beat);color:#fff}
+#tipAll{border-color:var(--sect)}
+.clip .inp{grid-column:1/-1;display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}
+.clip .inp input{flex:1}
+#ed{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
+#ed[hidden]{display:none}
+#edPanel>*{flex:none}
+#edAct{position:sticky;bottom:-20px;background:var(--panel);padding:8px 0 12px;margin-bottom:-12px;z-index:2;border-top:1px solid var(--line)}
+#edPanel{background:var(--panel);color:var(--ink);width:100%;max-width:560px;max-height:100%;overflow-y:auto;border-radius:16px 16px 0 0;padding:14px 16px 20px;display:flex;flex-direction:column;gap:10px}
+#edStage{flex:none;width:min(60vw,240px,calc(46vh * 9 / 16));aspect-ratio:9/16;margin:0 auto;background:#000;border-radius:10px;overflow:hidden;touch-action:none;cursor:grab}
+#edStage canvas{width:100%;height:100%;display:block}
+#edFilm{width:100%;height:64px;border-radius:6px;background:var(--bg);display:block;touch-action:none;cursor:ew-resize}
+.nud{justify-content:space-between;flex-wrap:nowrap}.nud button{padding:6px 8px;font-size:13px}.nud b{font-variant-numeric:tabular-nums;min-width:4.5em;text-align:center}
+.chips{gap:6px}.chips button{padding:6px 10px;font-size:14px}.chips button.on{background:var(--down);border-color:var(--down);color:#fff}
+#ed input[type=range]{width:100%}
+#ed label{font-size:13px;color:var(--muted);display:block}
+.clip canvas{cursor:pointer}
+progress{width:100%;height:10px}
+#result{width:min(100%,300px);margin:0 auto;border-radius:12px;display:none;background:#000}
+.note{font-size:13px;color:var(--muted);border-left:3px solid var(--line);padding-left:10px}
+.err{color:var(--down);font-size:13px}
+@media (max-width:400px){.stats{grid-template-columns:repeat(3,1fr)} .stat b{font-size:17px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>recap 離線編輯器</h1>
+  <p>丟照片和影片進來，照你丟的順序自動對上鼓點。長影片會自己挑動作最多的那幾秒，覺得哪段該放長或放短，清單裡會直接建議。</p>
+  <p id="sync" class="muted">正在連線到手機…</p>
+</header>
+
+<section aria-labelledby="h-music">
+  <h2 id="h-music"><span class="n">1</span>音樂</h2>
+  <div class="row">
+    <label class="filebtn primary">加入音檔<input id="audioFile" type="file" accept="audio/*,.m4a,.mp3,.wav,.aac,video/mp4" multiple></label>
+    <span id="songName" class="muted">還沒選音樂。兩首候選歌可以一次一起選，之後在預覽上面切換</span>
+  </div>
+  <div id="songCloud" class="note" hidden></div>
+  <div class="row" id="songTabs" role="group" aria-label="切換歌曲"></div>
+  <div class="row"><button id="songDel" type="button" hidden>移除這首歌</button></div>
+  <div class="stats" id="songStats" hidden>
+    <div class="stat"><b id="sBpm">–</b><span>BPM</span></div>
+    <div class="stat"><b id="sBars">–</b><span>小節</span></div>
+    <div class="stat"><b id="sNeed">–</b><span>需要片段數</span></div>
+  </div>
+  <div id="gridSrc"></div>
+  <div class="row" id="gridCtl" hidden>
+    <button id="btnClick" type="button">試聽節拍</button>
+    <button id="reDetect" type="button">重新抓拍子</button>
+  </div>
+  <details id="gridMan" hidden><summary class="muted">自己微調拍子（通常不用）</summary><div class="row">
+    <button id="dbPrev" type="button" aria-label="重拍往前一拍">重拍 ◀</button>
+    <button id="dbNext" type="button" aria-label="重拍往後一拍">重拍 ▶</button>
+    <button id="halfBeat" type="button">移半拍</button>
+    <button id="nudgeM" type="button">−10ms</button>
+    <button id="nudgeP" type="button">+10ms</button>
+  </div></details>
+  <p class="note" id="gridHelp" hidden>按「試聽節拍」會在音樂上疊答答聲，高音是每小節第一拍（重拍）。覺得不對就按「重新抓拍子」，會從頭重新分析這首歌。</p>
+</section>
+
+<section aria-labelledby="h-clips">
+  <h2 id="h-clips"><span class="n">2</span>片段</h2>
+  <div class="row">
+    <label class="filebtn primary">加入照片／影片<input id="clipFiles" type="file" accept="image/*,video/*" multiple></label>
+    <button id="sortName" type="button">依檔名排</button>
+    <button id="sortDate" type="button">依日期排</button>
+    <button id="clearClips" type="button">全部清除</button>
+    <button id="tipAll" type="button" hidden>套用全部長短建議</button>
+    <button id="bigAll" type="button" hidden>大影片都存建議的 30 秒</button>
+  </div>
+  <div class="row">
+    <label class="chk"><input type="checkbox" id="keepPhotos"> 自動儲存素材</label>
+  </div>
+  <div id="storeMsg" class="muted"></div>
+  <div id="tipSummary" class="muted" hidden></div>
+  <div id="clipSummary" class="muted">還沒加入片段。順序會記在這台裝置上，下次把整個相簿重選一次就會排回原樣。</div>
+  <div id="list"></div>
+</section>
+
+<section aria-labelledby="h-pace">
+  <h2 id="h-pace"><span class="n">3</span>節奏</h2>
+  <p class="muted" style="margin:0 0 6px">換片頻率（長度設「自動」的片段會跟著改，自己設過拍數的不變）</p>
+  <div class="row" role="group" aria-label="換片頻率">
+    <button type="button" data-den="8">很少<br><small>每 2 小節</small></button>
+    <button type="button" data-den="4">少<br><small>每小節</small></button>
+    <button type="button" data-den="auto">自動<br><small>跟著歌的強弱</small></button>
+    <button type="button" data-den="2">多<br><small>每 2 拍</small></button>
+    <button type="button" data-den="1">很多<br><small>每拍</small></button>
+  </div>
+  <div class="row" role="group" aria-label="照片最多停多久">
+    <span class="muted">照片最多停</span>
+    <button type="button" data-pmax="1">1 拍</button>
+    <button type="button" data-pmax="2">2 拍</button>
+    <button type="button" data-pmax="0">不限制</button>
+  </div>
+  <div class="row" role="group" aria-label="片段不夠時">
+    <span class="muted">片段不夠時</span>
+    <button type="button" data-fill="stop">影片提早結束</button>
+    <button type="button" data-fill="loop">從頭重複</button>
+  </div>
+  <canvas id="strip" width="1056" height="112" aria-label="整首歌的片段分配"></canvas>
+  <div class="legend"><span><i style="background:var(--down)"></i>一拍</span><span><i style="background:var(--beat)"></i>兩拍</span><span><i style="background:var(--sect)"></i>一小節以上</span><span><i style="background:var(--muted)"></i>沒有拍子的段落</span></div>
+  <p class="muted">自動：大聲的段落每拍換、一般段落兩拍換、安靜的段落一小節換。照片另外受「最多停」限制；個別片段在清單裡指定了拍數的話，以那個為準。</p>
+</section>
+
+<section aria-labelledby="h-prev">
+  <h2 id="h-prev"><span class="n">4</span>預覽</h2>
+  <div class="row" id="pvSongs" role="group" aria-label="用哪首歌預覽"></div>
+  <div id="stageSlot" aria-hidden="true"></div><div id="stage"><canvas id="pv" width="360" height="640"></canvas><video id="pvVid" playsinline muted preload="auto" hidden></video><div id="stMsg" hidden></div><div class="mini"><button id="miniPlay" type="button" aria-label="播放或停止">▶</button><button id="miniUp" type="button" aria-label="回到預覽">⤢</button><button id="miniX" type="button" aria-label="關掉小視窗">✕</button></div></div>
+  <div class="row">
+    <button id="btnPlay" type="button" disabled>播放</button>
+    <span id="pvTime" class="muted" style="font-variant-numeric:tabular-nums">0:00.0</span>
+    <button id="diagCopy" type="button" hidden>複製錯誤資訊</button>
+  </div>
+  <div id="pvMsg" class="err" hidden></div>
+  <div class="row" hidden>
+  </div>
+  <input id="seek" type="range" min="0" max="1" step="0.01" value="0" aria-label="預覽位置" disabled>
+  <div class="row"><label class="chk"><input type="checkbox" id="autoSmooth"> 先把整段預覽算好（手機上很慢，平常不用開）</label></div>
+  <p class="muted" id="smoothMsg">一般預覽是即時播放，影片多的地方會卡。流暢預覽會先把那一段算好再播，跟輸出的成品一樣順，要等一下。</p>
+</section>
+
+<section aria-labelledby="h-out">
+  <h2 id="h-out"><span class="n">5</span>輸出</h2>
+  <div class="row">
+    <label for="res" class="muted">畫質</label>
+    <select id="res"><option value="1080">1080 × 1920</option><option value="720">720 × 1280（較快）</option></select>
+    <button id="btnExport" type="button" class="primary" disabled>開始輸出</button>
+    <button id="btnCancel" type="button" hidden>取消</button>
+  </div>
+  <progress id="prog" value="0" max="1" hidden></progress>
+  <div id="outMsg" class="muted">輸出時請讓這個畫面保持開著、螢幕不要關。</div>
+  <video id="result" controls playsinline></video>
+  <div class="row"><button id="btnSave" type="button" class="primary" hidden>儲存影片</button></div>
+  <div id="packBox" hidden>
+    <h3 style="margin:18px 0 4px;font-size:16px">搬到離線版</h3>
+    <p class="muted" style="margin:0 0 8px">把片段、名字、長度、起點、順序、拍子，和這個畫面裡有的歌打包成幾個檔案。在離線版一次選這些檔案，就會全部搬過去。這裡的資料不會被改動。</p>
+    <div class="row"><button id="packPlan" type="button">準備打包</button></div>
+    <div id="packParts" class="row"></div>
+    <div id="packMsg" class="muted"></div>
+  </div>
+</section>
+</main>
+
+<div id="ed" hidden role="dialog" aria-modal="true" aria-labelledby="edTitle">
+  <div id="edPanel">
+    <h2 id="edTitle">調整片段</h2>
+    <div id="edStage"><canvas id="edCv" width="540" height="960"></canvas></div>
+    <div class="muted" style="text-align:center">拖曳畫面可以移動位置</div>
+    <div><label for="edZoom">大小 <span id="edZoomV"></span></label><input id="edZoom" type="range" min="0.3" max="3" step="0.01"></div>
+    <div id="edVid">
+      <canvas id="edFilm" width="1040" height="108" aria-hidden="true"></canvas>
+      <div class="muted" style="font-size:12px;margin-top:-4px">在縮圖上拖亮的那段，或點一下要開始的地方。放開就會自動重複播這一段。</div>
+      <div class="row nud" role="group" aria-label="微調起點"><button type="button" data-n="-b">−1 拍</button><button type="button" data-n="-0.1">−0.1 秒</button><b id="edStartBig" aria-live="polite">0.0 秒</b><button type="button" data-n="0.1">+0.1 秒</button><button type="button" data-n="b">+1 拍</button></div>
+      <div><span class="muted" style="font-size:13px">這段播多久</span><div class="row chips" id="edLenChips" role="group" aria-label="這段播多久"><button type="button" data-v="0">自動</button><button type="button" data-v="1">1 拍</button><button type="button" data-v="2">2 拍</button><button type="button" data-v="4">4 拍</button><button type="button" data-v="8">8 拍</button><button type="button" data-v="16">16 拍</button><button type="button" data-v="-1">播完選的段落</button></div></div>
+      <label for="edStart">從哪裡開始 <span id="edStartV"></span></label><input id="edStart" type="range" min="0" step="0.01">
+      <details id="edMore"><summary class="muted">更多：結束點、播放速度</summary>
+      <label for="edEnd">到哪裡結束 <span id="edEndV"></span></label><input id="edEnd" type="range" min="0" step="0.03">
+      <div><label for="edSpeed">播放速度</label><select id="edSpeed"><option value="0.5">0.5×（慢動作）</option><option value="0.75">0.75×</option><option value="1">1×（原速）</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="3">3×</option><option value="4">4×</option></select></div>
+      </details>
+      <div hidden><label for="edLen">這個片段播多久</label><select id="edLen"><option value="0">自動（跟著節奏）</option><option value="-1">播完選的這一段（從開始到結束）</option><option value="1">1 拍</option><option value="2">2 拍</option><option value="4">4 拍</option><option value="8">8 拍</option><option value="16">16 拍</option></select></div>
+      <div class="row">
+        <button id="edPlay" type="button">播放這一段</button>
+        <label class="chk"><input type="checkbox" id="edSnd"> 保留原聲</label>
+        <label class="chk" id="edTrimWrap"><input type="checkbox" id="edTrim"> 只存這一段</label>
+        <select id="edKeep" aria-label="保留幾秒"><option value="2">保留 2 秒</option><option value="3">保留 3 秒</option><option value="5">保留 5 秒</option><option value="8">保留 8 秒</option><option value="30">保留 30 秒</option><option value="0">保留選的這一段</option></select>
+      </div>
+      <div id="edNote2" style="font-size:13px"></div>
+      <div class="muted" id="edNote"></div>
+      <label class="filebtn" id="edSwapWrap" hidden>換回完整影片<input id="edSwap" type="file" accept="video/*"></label>
+    </div>
+    <div class="row" id="edAct">
+      <button id="edDone" type="button" class="primary">完成</button>
+      <button id="edPrev" type="button">◀ 上一段</button>
+      <button id="edNext" type="button">下一段 ▶</button>
+      <button id="edReset" type="button">恢復預設大小</button>
+      <button id="edCancel" type="button">取消</button>
+    </div>
+    <div id="edMsg" class="muted"></div>
+  </div>
+</div>
+<audio id="player" preload="auto" playsinline></audio>
+<script src="offline.js"></script>
+<script src="mp4-muxer.js"></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const FPS = 30;
+const PRESETS = []; // song-specific grids are not shipped publicly; imported analysis is used instead
+
+const S = { audio:null, grid:null, clips:[], slots:[], need:0, density:'auto', fill:'stop', seq:0 };
+const mem=(()=>{ try{ return JSON.parse(localStorage.getItem('rk:all')||'{}')||{}; }catch(e){ return {}; } })();
+const store = { get(k,d){ if(k in mem) return mem[k]; try{ const v=localStorage.getItem('rk:'+k); return v?JSON.parse(v):d; }catch(e){ return d; } },
+                set(k,v){ mem[k]=v; try{ localStorage.setItem('rk:all', JSON.stringify(mem)); }catch(e){} cloudDirty(); } };
+/* ---------- cloud: settings in db, files in assets (both live with this page in the owner's account) ---------- */
+const Cloud={db:null,assets:null,ok:false,loaded:false,dirty:false,saving:false,err:null,t:0,savedAt:0,usage:null,busy:0};
+const assetUrl=id=>(window.__kdAssetUrl?window.__kdAssetUrl(id):'/_blob/'+id);
+function docId(k){ let h1=2166136261,h2=5381; for(let i=0;i<k.length;i++){ const c=k.charCodeAt(i); h1=Math.imul(h1^c,16777619); h2=(Math.imul(h2,33)+c)|0; } return 'k'+(h1>>>0).toString(36)+'-'+(h2>>>0).toString(36)+'-'+k.length; }
+async function cloudInit(){ try{ for(let i=0;i<12&&!(window.claude&&window.claude.use);i++) await new Promise(r=>setTimeout(r,250)); if(!window.claude||!window.claude.use) return false; const [db,as]=await Promise.all([window.claude.use('db'),window.claude.use('assets')]); if(!db||!as) return false; Cloud.db=db; Cloud.assets=as; Cloud.ok=true; return true; }catch(e){ return false; } }
+function cloudDirty(){ if(!Cloud.ok||!Cloud.loaded) return; Cloud.dirty=true; clearTimeout(Cloud.t); Cloud.t=setTimeout(cloudFlush,1000); showSync(); }
+/* several pages can be open at once (phone app, Safari, computer). The cloud keeps one settings file, so each save merges:
+   what this page changed since it last synced wins, everything else keeps the newer cloud value (names typed elsewhere are not wiped). */
+const MAPK=new Set(['notes','clipOpts','names','songs']); const J=v=>JSON.stringify(v===undefined?null:v);
+function memMerge(remote){ const base=Cloud.base||{}, out={}; const keys=new Set([...Object.keys(remote),...Object.keys(mem),...Object.keys(base)]);
+  for(const k of keys){ if(MAPK.has(k)){ const l=mem[k]||{}, b=base[k]||{}, r=remote[k]||{}, o={}; for(const e of new Set([...Object.keys(l),...Object.keys(b),...Object.keys(r)])){ const v=J(l[e])!==J(b[e])?l[e]:r[e]; if(v!==undefined&&v!==null) o[e]=JSON.parse(JSON.stringify(v)); } out[k]=o; }
+    else { const v=J(mem[k])!==J(base[k])?mem[k]:(k in remote?remote[k]:mem[k]); if(v!==undefined) out[k]=JSON.parse(JSON.stringify(v)); } }
+  return out; }
+function memAdopt(m){ const before=J(mem.notes); for(const k of Object.keys(mem)) if(!(k in m)) delete mem[k]; for(const k in m) mem[k]=m[k]; Cloud.base=JSON.parse(JSON.stringify(m)); try{ localStorage.setItem('rk:all',JSON.stringify(mem)); }catch(e){} if(J(mem.notes)!==before) scheduleRefresh(); }
+async function cloudPull(){ if(!Cloud.ok||!Cloud.loaded||Cloud.saving||Cloud.dirty||window.__noteEd) return; try{ const st=await Cloud.db.doc('kd/state').get(); const r=st&&st.exists&&st.data()&&st.data().mem; if(r&&!Cloud.dirty&&!Cloud.saving) memAdopt(memMerge(r)); }catch(e){} }
+setInterval(cloudPull,20000); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') cloudPull(); });
+async function cloudFlush(){ if(!Cloud.ok||!Cloud.loaded||Cloud.saving||!Cloud.dirty) return; Cloud.saving=true; Cloud.dirty=false; showSync();
+  try{ let remote=null; try{ const st=await Cloud.db.doc('kd/state').get(); remote=st&&st.exists&&st.data()&&st.data().mem||null; }catch(e){}
+    const merged=remote?memMerge(remote):JSON.parse(JSON.stringify(mem)); await Cloud.db.doc('kd/state').set({v:1,mem:merged}); memAdopt(merged); Cloud.err=null; Cloud.savedAt=Date.now(); }catch(e){ Cloud.err=(e&&e.code)||'error'; }
+  Cloud.saving=false; showSync(); if(Cloud.dirty&&!Cloud.err){ clearTimeout(Cloud.t); Cloud.t=setTimeout(cloudFlush,400); } }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden'&&Cloud.dirty){ clearTimeout(Cloud.t); cloudFlush(); } });
+addEventListener('pagehide',()=>{ if(Cloud.dirty){ clearTimeout(Cloud.t); cloudFlush(); } });
+function showSync(){ const el=$('sync'); if(!el) return; if(typeof Warm!=='undefined'&&Warm.busy&&Warm.total){ el.textContent='正在把手機的片段存一份到這台裝置（'+Warm.done+' / '+Warm.total+'），存好的片段預覽不用再下載。只有第一次需要。'; return; } if(!Cloud.ok){ el.textContent=Cloud.tried?'這個畫面連不上手機，進度只會記在這台裝置上。':'正在連線到手機…'; return; }
+  const hm=t=>{ const d=new Date(t); return d.getHours()+':'+String(d.getMinutes()).padStart(2,'0'); }; let t;
+  if(Cloud.err) t='<span class="err">手機儲存失敗（'+Cloud.err+'），先不要關掉頁面，改動任何一項會再試一次。</span>';
+  else if(Cloud.saving||Cloud.dirty||Cloud.busy) t='儲存中…'+(Cloud.busy?'還有 '+Cloud.busy+' 個素材在上傳，先不要關掉頁面':'');
+  else t='進度已存在手機'+(Cloud.savedAt?'（'+hm(Cloud.savedAt)+'）':'')+'，換裝置或隔天打開都會在。';
+  if(Cloud.usage&&Cloud.usage.maxBytes) t+=' 空間已用 '+Math.round(Cloud.usage.bytes/1048576)+' / '+Math.round(Cloud.usage.maxBytes/1048576)+' MB。'; el.innerHTML=t; }
+async function cloudUsage(){ if(!Cloud.ok) return; try{ const r=await Cloud.assets.list(); Cloud.usage=r.usage; }catch(e){} showSync(); }
+/* iPhone/iPad and Safari: a file read back from this device's storage often won't play in a <video>/<audio> (error 4, "not supported").
+   Such files are copied into memory (with the right type) just before they are played; until then a video streams from the cloud copy. */
+const OFFLINE=!!window.__RK_OFFLINE;
+const WK=/iP(hone|ad|od)/.test(navigator.userAgent)||(/Safari\//.test(navigator.userAgent)&&!/Chrome|Chromium|CriOS|Android|Edg/.test(navigator.userAgent))||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const vType=(b,n)=>{ const t=b&&b.type||''; if(/^video\/(mp4|webm|quicktime)/.test(t)) return t; const e=(n||'').split('.').pop().toLowerCase(); return e==='mov'?'video/quicktime':e==='webm'?'video/webm':'video/mp4'; };
+const aType=(b,n)=>{ const e=(n||'').split('.').pop().toLowerCase(); if(e==='m4a'||e==='mp4'||e==='aac'||e==='m4b') return 'audio/mp4'; if(e==='mp3') return 'audio/mpeg'; if(e==='wav') return 'audio/wav'; const t=b&&b.type||''; return /x-m4a|m4a/.test(t)?'audio/mp4':(t||'audio/mp4'); };
+async function toMem(b,type){ const ab=await b.arrayBuffer(); if(!ab.byteLength) throw new Error('empty'); return new Blob([ab],{type}); }
+const MEM=[]; // clips whose device copy sits in memory for playback, newest last
+async function memUrl(c){ if(!WK||c.murl||c.memBusy||c.type!=='video') return; const a=c.asset||c.srcAsset; if(!(c.idb&&c.file)) return; if((c.memTry=(c.memTry||0)+1)>3) return; c.memBusy=1; try{ let b; if(c.idb&&c.file) b=await toMem(c.file,vType(c.file,c.name)); else { const r=await fetch(assetUrl(a)); if(!r.ok) throw new Error('fetch '+r.status); b=await r.blob(); if(!/^video\//.test(b.type)) b=new Blob([b],{type:vType(null,c.name)}); } if(!S.clips.includes(c)){ c.memBusy=0; return; } c.murl=URL.createObjectURL(b);
+    if(!(c.asset||c.srcAsset)){ c.url=c.murl; c.idb=false; } else { MEM.push(c); const keep=curSlot>=0?svKeep(curSlot):new Set(); for(let k=0;MEM.length>8&&k<MEM.length;){ const o=MEM[k]; if(keep.has(String(o.id))||o===c){ k++; continue; } MEM.splice(k,1); if(o.murl&&!SV.els.some(e=>e.dataset.url===o.murl)){ URL.revokeObjectURL(o.murl); o.murl=null; } } } }
+  catch(e){ c.idb=false; diag('mem-copy',e,{name:c.name}); recover(c); } c.memBusy=0; }
+const playUrl=c=>(WK&&c.murl)?c.murl:c.url;
+async function fileOf(o){ if(o.file) return o.file; const a=o.asset||o.srcAsset; if(a){ const r=await fetch(assetUrl(a)); if(!r.ok) throw new Error('fetch '+r.status); o.file=await r.blob(); return o.file; } throw new Error('no file'); }
+S.density = store.get('density','auto'); S.fill = store.get('fill','stop'); S.pmax = store.get('pmax',2);
+const fmt = t => { t=Math.max(0,t); const m=Math.floor(t/60), s=t-m*60; return m+':'+(s<10?'0':'')+s.toFixed(1); };
+
+/* ---------- beat analysis ---------- */
+function fft(re, im){ const n=re.length; for(let i=1,j=0;i<n;i++){ let bit=n>>1; for(;j&bit;bit>>=1) j^=bit; j^=bit; if(i<j){ let t=re[i];re[i]=re[j];re[j]=t; t=im[i];im[i]=im[j];im[j]=t; } }
+  for(let len=2;len<=n;len<<=1){ const ang=-2*Math.PI/len, wr=Math.cos(ang), wi=Math.sin(ang); for(let i=0;i<n;i+=len){ let cr=1, ci=0; for(let k=0;k<len/2;k++){ const a=i+k, b=a+len/2; const xr=re[b]*cr-im[b]*ci, xi=re[b]*ci+im[b]*cr; re[b]=re[a]-xr; im[b]=im[a]-xi; re[a]+=xr; im[a]+=xi; const t=cr*wr-ci*wi; ci=cr*wi+ci*wr; cr=t; } } } }
+function features(buf){
+  const sr0=buf.sampleRate, dec=Math.max(1,Math.round(sr0/11025)), sr=sr0/dec, n0=buf.length, n=Math.floor(n0/dec);
+  const x=new Float32Array(n), chs=[]; for(let c=0;c<buf.numberOfChannels;c++) chs.push(buf.getChannelData(c));
+  for(let i=0;i<n;i++){ let s=0; for(let c=0;c<chs.length;c++){ const d=chs[c]; for(let k=0;k<dec;k++) s+=d[i*dec+k]; } x[i]=s/(dec*chs.length); }
+  const N=1024, hop=128, F=Math.floor(n/hop), win=new Float32Array(N); for(let i=0;i<N;i++) win[i]=0.5-0.5*Math.cos(2*Math.PI*i/N);
+  const full=new Float32Array(F), low=new Float32Array(F), rms=new Float32Array(F), re=new Float32Array(N), im=new Float32Array(N);
+  const CH=4, chroma=new Float32Array(Math.ceil(F/CH)*12); // pitch classes, every 4th frame (~46 ms)
+  const binPc=new Int8Array(N/2).fill(-1); for(let k=1;k<N/2;k++){ const hz=k*sr/N; if(hz<55||hz>1800) continue; binPc[k]=((Math.round(12*Math.log2(hz/440))%12)+12)%12; }
+  let prev=new Float32Array(N/2), cur=new Float32Array(N/2); const lowBins=Math.max(2,Math.round(130/(sr/N)));
+  for(let f=0;f<F;f++){ const st=f*hop-N/2; let e=0;
+    for(let i=0;i<N;i++){ const j=st+i, v=(j>=0&&j<n)?x[j]:0; re[i]=v*win[i]; im[i]=0; e+=v*v; }
+    rms[f]=Math.sqrt(e/N); fft(re,im); let a=0,b=0; const doC=f%CH===0, co=(f/CH|0)*12;
+    for(let k=1;k<N/2;k++){ const mag=Math.hypot(re[k],im[k]), m=Math.log1p(mag); cur[k]=m; const d=m-prev[k]; if(d>0){ a+=d; if(k<=lowBins) b+=d; } if(doC&&binPc[k]>=0) chroma[co+binPc[k]]+=mag; }
+    full[f]=f?a:0; low[f]=f?b:0; const t=prev; prev=cur; cur=t; }
+  return {full, low, rms, chroma, cdt:CH*hop/sr, dt:hop/sr, F, dur:n0/sr0};
+}
+// which of the 4 beats is "1": bass/chord changes, section changes and kick-vs-snare, measured away from the song's edges
+function downbeat(ft,bpm,first,tStart,tEnd){
+  const {full,low,rms,chroma,cdt,dt,F}=ft, p=60/bpm, at=(e,t)=>{ const q=t/dt, i=Math.floor(q); if(i<0||i+1>=F) return 0; return e[i]+(e[i+1]-e[i])*(q-i); };
+  const NC=chroma?chroma.length/12:0, cvec=(a,b)=>{ const v=new Float64Array(12); for(let f=Math.max(0,Math.floor(a/cdt));f<Math.min(NC,Math.floor(b/cdt));f++) for(let j=0;j<12;j++) v[j]+=chroma[f*12+j]; return v; };
+  const cdist=(u,v)=>{ let d=0,nu=0,nv=0; for(let j=0;j<12;j++){ d+=u[j]*v[j]; nu+=u[j]*u[j]; nv+=v[j]*v[j]; } return nu&&nv?1-d/Math.sqrt(nu*nv):0; };
+  const mean=(a,b)=>{ let s=0,c=0; for(let f=Math.max(0,Math.floor(a/dt));f<Math.min(F,Math.floor(b/dt));f++){ s+=rms[f]; c++; } return c?s/c:0; };
+  const lo=[0,0,0,0], fu=[0,0,0,0], nov=[0,0,0,0], har=[0,0,0,0], cnt=[0,0,0,0];
+  const novs=[]; let i=0; for(let t=first;t<tEnd;t+=p,i++){ if(t<tStart+8*p||t>tEnd-8*p) continue; const k=i%4; cnt[k]++;
+    lo[k]+=at(low,t)+at(low,t-dt)+at(low,t+dt); fu[k]+=at(full,t)+at(full,t-dt)+at(full,t+dt);
+    novs.push([k,Math.abs(Math.log((mean(t,t+4*p)+1e-6)/(mean(t-4*p,t)+1e-6)))]);
+    if(NC) har[k]+=cdist(cvec(t-2*p,t),cvec(t,t+2*p)); }
+  { const srt=novs.map(x=>x[1]).sort((a,b)=>a-b), th=srt[Math.floor(srt.length*0.9)]||0; for(const [k,v] of novs) if(v>th) nov[k]+=v-th; for(let k=0;k<4;k++) nov[k]*=cnt[k]; }
+  const z=v=>{ const c=v.map((x,k)=>x/(cnt[k]||1)), m=c.reduce((a,b)=>a+b)/4, s=Math.sqrt(c.reduce((a,b)=>a+(b-m)*(b-m),0)/4)||1; return c.map(x=>(x-m)/s); };
+  const Z={lo:z(lo),fu:z(fu),nov:z(nov),har:z(har)};
+  const sc=[0,1,2,3].map(k=>1.5*Z.har[k]+1.0*Z.nov[k]+0.6*Z.lo[k]-0.4*Z.fu[k]);
+  const k=sc.indexOf(Math.max(...sc)); return {k,sc,Z,cnt};
+}
+function combScore(env, dt, a, b, bpm, nb){ const p=60/bpm, h=new Float64Array(nb), c=new Float64Array(nb); const f0=Math.floor(a/dt), f1=Math.floor(b/dt);
+  for(let f=f0;f<f1;f++){ const ph=((f*dt)%p)/p; const k=Math.floor(ph*nb+0.5)%nb; h[k]+=env[f]; c[k]++; }
+  let mx=-1, arg=0; const v=[]; for(let k=0;k<nb;k++){ const m=c[k]?h[k]/c[k]:0; v.push(m); if(m>mx){ mx=m; arg=k; } }
+  v.sort((x,y)=>x-y); return {score:mx-v[nb>>1], phase:arg/nb*p}; }
+function analyze(buf){
+  const ft=features(buf), {full,low,rms,dt,F,dur}=ft;
+  let mf=0, ml=0; for(let f=0;f<F;f++){ mf+=full[f]; ml+=low[f]; } mf/=F; ml/=F;
+  const env=new Float32Array(F); for(let f=0;f<F;f++) env[f]=full[f]/(mf||1)+low[f]/(ml||1);
+  let best={score:-1,bpm:120};
+  for(let bpm=88;bpm<178;bpm+=0.05){ const r=combScore(env,dt,dur*0.2,dur*0.8,bpm,24); if(r.score>best.score) best={score:r.score,bpm}; }
+  let fine={score:-1,bpm:best.bpm};
+  for(let bpm=best.bpm-0.3;bpm<=best.bpm+0.3;bpm+=0.004){ const r=combScore(env,dt,dur*0.1,dur*0.9,bpm,32); if(r.score>fine.score) fine={score:r.score,bpm}; }
+  let bpm=fine.bpm; if(Math.abs(bpm-Math.round(bpm))<0.06) bpm=Math.round(bpm); else if(Math.abs(bpm*2-Math.round(bpm*2))<0.06) bpm=Math.round(bpm*2)/2; else bpm=Math.round(bpm*100)/100;
+  const p=60/bpm, at=(e,t)=>{ const q=t/dt, i=Math.floor(q); if(i<0||i+1>=F) return 0; return e[i]+(e[i+1]-e[i])*(q-i); };
+  let bp={s:-1,ph:0}; for(let ph=0;ph<p;ph+=0.002){ let s=0,c=0; for(let t=ph+Math.ceil((dur*0.15-ph)/p)*p;t<dur*0.85;t+=p){ s+=at(env,t); c++; } s/=c||1; if(s>bp.s) bp={s,ph}; }
+  // where the music is: smoothed loudness above a fraction of its 75th percentile
+  const w=Math.round(0.5/dt), sm=new Float32Array(F); let acc=0; for(let f=0;f<F;f++){ acc+=rms[f]; if(f>=w) acc-=rms[f-w]; sm[f]=acc/Math.min(f+1,w); }
+  const sorted=Array.from(sm).sort((a,b)=>a-b), p75=sorted[Math.floor(F*0.75)]||1e-6; let fs=0, fe=F-1; while(fs<F&&sm[fs]<0.18*p75) fs++; while(fe>0&&sm[fe]<0.18*p75) fe--;
+  const tStart=Math.max(0,fs*dt-0.25), tEnd=Math.min(dur,fe*dt);
+  let first=(bp.ph+0.035)%p; // log-flux peaks lead the audible onset by ~35 ms with this window while(first<tStart-0.03) first+=p;
+  // downbeat: chord changes, section changes and kick-vs-snare (see downbeat())
+  const k=downbeat(ft,bpm,first,tStart,tEnd).k;
+  return {bpm, segs:[{t0:first+k*p, end:tEnd}], ft};
+}
+function barEnergy(grid, ft){ // mean loudness per bar, relative to the 75th percentile
+  const p=60/grid.bpm, out=[]; const all=[];
+  for(const sg of grid.segs){ const bars=[]; const nb=Math.max(0,Math.floor((sg.end-sg.t0)/p+0.5));
+    for(let b=0;b*4<nb;b++){ const a=sg.t0+b*4*p, z=Math.min(sg.end,a+4*p); let s=0,c=0; for(let f=Math.max(0,Math.floor(a/ft.dt));f<Math.min(ft.F,Math.floor(z/ft.dt));f++){ s+=ft.rms[f]; c++; } const v=c?s/c:0; bars.push(v); all.push(v); }
+    out.push(bars); }
+  const srt=all.slice().sort((a,b)=>a-b), p75=srt[Math.floor(srt.length*0.75)]||1e-6;
+  return out.map(bars=>bars.map((v,i)=>{ const j=i-(i%2), m=(bars[j]+(bars[j+1]??bars[j]))/2/p75; return m>=0.82?1:m>=0.4?2:4; }));
+}
+
+/* ---------- slots ---------- */
+function buildSlots(){
+  const g=S.grid, a=S.audio; S.slots=[]; S.need=0; if(!g||!a) return;
+  const p=60/g.bpm, pieces=[]; let cursor=0;
+  // stretches without a beat become "gap" pieces; a stretch too short to be worth its own clip is absorbed by its neighbour instead
+  const addGap=(x,y)=>{ const len=y-x; if(len<=0.01) return false; if(len<Math.max(0.7,p*1.5)) return true; pieces.push({gap:true,a:x,b:y,chunk:len/Math.ceil(len/2.5)}); return false; };
+  g.segs.forEach((sg,si)=>{ const t0=Math.max(0,sg.t0), tiny=addGap(cursor,t0), last=pieces[pieces.length-1]; let from=t0; if(tiny){ if(last&&!last.gap) last.tail=t0; else from=cursor; }
+    const nb=Math.max(1,Math.floor((sg.end-t0)/p+0.5)); pieces.push({seg:si,t0,nb,from}); cursor=t0+nb*p; });
+  if(addGap(cursor,a.dur)){ const last=pieces[pieces.length-1]; if(last&&!last.gap) last.tail=a.dur; }
+  const den=S.density, energy=g.energy||[]; let ci=0; const N=S.clips.length; let ended=false;
+  const next=()=>{ if(ci<N) return S.clips[ci++]; if(S.fill==='loop'&&N){ return S.clips[(ci++)%N]; } ci++; return null; };
+  const push=(c,t0,t1,kind)=>{ S.need++; if(ended) return; if(!c){ ended=true; return; } S.slots.push({clip:c,t0,t1,kind}); };
+  const wholeSec=c=>(c.type==='video'&&c.dur)?Math.max(0.2,(Math.min(c.out??c.dur,c.dur)-Math.min(c.inp||0,c.dur))/(c.speed||1)):4*p;
+  let pi=0, pos=null, guard=0;
+  while(pi<pieces.length&&guard++<20000){ const pc=pieces[pi]; if(pos==null) pos=pc.gap?pc.a:0; const c=next();
+    if(pc.gap){ const want=c&&c.beats?(c.beats===-1?wholeSec(c):c.beats*p):(c&&c.type==='photo'&&S.pmax&&S.pmax*p<pc.chunk?S.pmax*p:0);       // a length the user asked for is honoured here too
+      if(!want){ let end=pos+pc.chunk; if(pc.b-end<0.3) end=pc.b; push(c,pos,end,'free'); if(end>=pc.b-1e-6){ pi++; pos=null; } else pos=end; continue; }
+      const end=pos+want; if(end<pc.b-0.3){ push(c,pos,end,'free'); pos=end; continue; }
+      const nx=pieces[pi+1]; if(nx&&!nx.gap){ const k=Math.min(nx.nb,Math.max(0,Math.floor((end-nx.t0)/p+0.03))); push(c,pos,k?nx.t0+k*p:pc.b,'bar'); pi++; pos=k; if(k>=nx.nb){ pi++; pos=null; } }   // runs on into the song: stop on a beat
+      else { push(c,pos,pc.b,'free'); pi++; pos=null; } continue; }
+    const i=pos; let L;
+    if(c&&c.beats===-1) L=Math.max(1,Math.floor(wholeSec(c)/p+0.03)); else if(c&&c.beats) L=c.beats; else { L=den==='auto'?((energy[pc.seg]||[])[Math.floor(i/4)]||2):+den; if(c&&c.type==='photo'&&S.pmax) L=Math.min(L,S.pmax); if(L===2&&i%2) L=1; if(L>=8&&i%8) L=8-(i%8); else if(L===4&&i%4) L=4-(i%4); if(c&&c.type==='video'&&c.dur&&c.inp!=null){ const avail=(Math.min(c.out??c.dur,c.dur)-c.inp)/(c.speed||1); L=Math.min(L,Math.max(1,Math.floor(avail/p+0.03))); } }
+    L=Math.min(L,pc.nb-i); const a0=(i===0&&pc.from<pc.t0)?pc.from:pc.t0+i*p, e=(i+L>=pc.nb&&pc.tail)?pc.tail:pc.t0+(i+L)*p;
+    push(c,a0,e,L>=4?'bar':L===2?'two':'one'); pos=i+L; if(pos>=pc.nb){ pi++; pos=null; } }
+  S.endT = S.slots.length ? S.slots[S.slots.length-1].t1 : 0;
+  S.clips.forEach(c=>c.slot=null); S.slots.forEach((s,i)=>{ if(s.clip.slot==null) s.clip.slot=i; });
+}
+function slotAt(t){ const sl=S.slots; let lo=0, hi=sl.length-1; if(!sl.length||t>=sl[hi].t1) return -1; while(lo<hi){ const m=(lo+hi)>>1; if(sl[m].t1<=t) lo=m+1; else hi=m; } return t>=sl[lo].t0-1e-6?lo:-1; }
+function inPoint(c, len){ if(c.type!=='video') return 0; const room=Math.max(0,(c.dur||0)-len*(c.speed||1)); if(c.inp!=null) return Math.min(c.inp,room); const b=bestStart(c,len*(c.speed||1)); return b!=null?Math.min(b,room):room/2; }
+
+/* ---------- drawing ---------- */
+function defZ(sw,sh,W,H){ return sw>sh*1.05 ? Math.min(W/sw,H/sh)/Math.max(W/sw,H/sh) : 1; }
+function drawFit(ctx, src, sw, sh, W, H, tf){
+  if(!sw||!sh){ ctx.fillStyle='#111'; ctx.fillRect(0,0,W,H); return; }
+  const cover=Math.max(W/sw,H/sh), z=(tf&&tf.z)||defZ(sw,sh,W,H), s=cover*z, w=sw*s, h=sh*s, x=(W-w)/2+((tf&&tf.ox)||0)*W, y=(H-h)/2+((tf&&tf.oy)||0)*H;
+  if(x>0.5||y>0.5||x+w<W-0.5||y+h<H-0.5){ // picture does not fill the frame: blurred backdrop behind it
+    const tc=drawFit.tiny||(drawFit.tiny=document.createElement('canvas')); tc.width=18; tc.height=32; const tx=tc.getContext('2d');
+    const k=Math.max(18/sw,32/sh); tx.drawImage(src,(18-sw*k)/2,(32-sh*k)/2,sw*k,sh*k);
+    ctx.imageSmoothingEnabled=true; ctx.imageSmoothingQuality='high'; ctx.drawImage(tc,0,0,W,H); ctx.fillStyle='rgba(0,0,0,.35)'; ctx.fillRect(0,0,W,H); }
+  ctx.drawImage(src,x,y,w,h);
+}
+const photoCache=new Map(); // clip id -> {bmp,w,h}, small LRU
+async function getPhoto(c, maxH, keep){
+  const key=c.id+':'+maxH; if(photoCache.has(key)){ const v=photoCache.get(key); photoCache.delete(key); photoCache.set(key,v); return v; }
+  let bmp, f; try{ f=await fileOf(c); }catch(e){ if(recover(c)) return getPhoto(c,maxH,keep); return null; } try{ bmp=await createImageBitmap(f,{resizeHeight:maxH,resizeQuality:'medium'}); }catch(e){ try{ bmp=await createImageBitmap(f); }catch(e2){ if(recover(c)||(c.recovered&&c.file!==f)) return getPhoto(c,maxH,keep); c.bad=true; return null; } }
+  if(bmp.height>maxH*1.3){ const cv=document.createElement('canvas'); cv.height=maxH; cv.width=Math.round(bmp.width*maxH/bmp.height); cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height); bmp.close&&bmp.close(); bmp=cv; }
+  const v={bmp,w:bmp.width,h:bmp.height}; photoCache.set(key,v);
+  while(photoCache.size>(keep||8)){ const k=photoCache.keys().next().value, o=photoCache.get(k); photoCache.delete(k); o.bmp.close&&o.bmp.close(); }
+  return v;
+}
+function label(ctx,W,H,text){ ctx.fillStyle='#15161c'; ctx.fillRect(0,0,W,H); ctx.fillStyle='#8d8b99'; ctx.font=Math.round(W/18)+'px sans-serif'; ctx.textAlign='center'; ctx.fillText(text,W/2,H/2); }
+
+/* ---------- music ---------- */
+let actx=null; const ac=()=>actx||(actx=new (window.AudioContext||window.webkitAudioContext)());
+S.songs=[];
+function decodeFile(f){ return new Promise(async (res,rej)=>{ try{ const ab=await f.arrayBuffer(); const p=ac().decodeAudioData(ab,res,rej); if(p&&p.then) p.then(res,rej); }catch(e){ rej(e); } }); }
+function makeGrid(song,an){ const fresh=store.get('auto:'+song.key,false), pre=fresh?null:PRESETS.find(p=>Math.abs(p.dur-song.dur)<0.4&&Math.abs(p.bpm-an.bpm)<1.5), saved=store.get('grid:'+song.key,null);
+  const grid = saved ? {...saved, src:'saved'} : pre ? {bpm:pre.bpm, segs:pre.segs.map(x=>({...x})), src:'preset', label:pre.name} : {bpm:an.bpm, segs:an.segs, src:'auto'};
+  grid.ft=an.ft; grid.energy=barEnergy(grid,an.ft); song.grid=grid; if(pre) song.label=pre.name; }
+
+/* the cloud's file check takes pictures, video, PDF, fonts and text but no music files (an m4a was refused on 2026-12-22), so a song stays on the device it was added on */
+async function keepSongHere(song){ const f=song.file; if(!f) return; song.kept=null; try{ const buf=await f.arrayBuffer(); const type=aType(f,f.name||song.name||song.label); const ok=await cachePut({key:'song:'+song.key,buf,type,name:f.name||song.name||song.label,label:song.label,dur:song.dur,code:'device'});
+    const back=ok&&await cacheGet('song:'+song.key); song.kept=!!(back&&back.buf&&back.buf.byteLength===buf.byteLength); }catch(e){ song.kept=false; diag('song-keep',e,{name:song.label}); } if(!song.kept) diag('song-keep',{name:'not kept',message:'read-back failed'},{name:song.label}); renderSongs(); }
+/* the list of songs (names only) is kept with the synced settings, so a device that doesn't have a song yet can say which one to add again */
+function songListAdd(song){ const L=Object.assign({},store.get('songs',{})); L[song.key]={label:song.label,name:(song.file&&song.file.name)||song.name||song.label}; store.set('songs',L); }
+function songListDel(key){ const L=Object.assign({},store.get('songs',{})); if(key in L){ delete L[key]; store.set('songs',L); } }
+async function cloudPutSong(song){ const f=song.file; if(song.asset) return;
+  if(OFFLINE&&Cloud.ok&&f){ song.uploading=true; renderSongs(); try{ const r=await Cloud.assets.upload(f,{type:aType(f,f.name)}); song.asset=r.id; await Cloud.db.doc('kdsongs/'+docId(song.key)).set({key:song.key,name:f.name,label:song.label,dur:song.dur,asset:r.id,bytes:f.size}); song.cloudNo=false; songListAdd(song); }catch(e){ diag('song-store',e,{name:f.name}); song.cloudNo=true; keepSongHere(song); songListAdd(song); } song.uploading=false; renderSongs(); return; }
+  song.cloudNo=true; song.cloudWhy=''; song.retryable=false; keepSongHere(song); songListAdd(song); try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{}); }catch(e){} renderSongs(); }
+$('audioFile').addEventListener('change', async e=>{
+  const files=[...e.target.files]; e.target.value=''; if(!files.length) return; stopPlay(); let firstNew=null, failed=0, n=0;
+  for(const f of files){ n++; const key=f.name+'|'+f.size; const ex=S.songs.find(x=>x.key===key); if(ex){ if(!ex.asset){ ex.file=f; ex.broken=false; ex.memd=false; ex.noLocal=false; if(ex.burl){ URL.revokeObjectURL(ex.burl); ex.burl=null; } ex.url=URL.createObjectURL(f); cloudPutSong(ex); if(!firstNew) firstNew=ex; } continue; } $('songName').textContent='分析中 '+n+' / '+files.length+'…';
+    try{ let buf=await decodeFile(f); await new Promise(r=>setTimeout(r,30)); const an=analyze(buf), dur=buf.duration; buf=null;
+      const song={file:f,key,dur,url:URL.createObjectURL(f),grid:null,label:f.name.replace(/\.[^.]+$/,'')}; makeGrid(song,an); anaSave(song,an); S.songs.push(song); if(!firstNew) firstNew=song; cloudPutSong(song);
+    }catch(err){ failed++; } }
+  $('songName').innerHTML = failed ? '<span class="err">有 '+failed+' 個音檔讀不了，換成 m4a 或 mp3 試試。</span>' : '';
+  if(firstNew) selectSong(S.songs.indexOf(firstNew)); else refresh();
+});
+let selTok=0;
+async function selectSong(i,keep){ const song=S.songs[i]; if(!song) return; stopPlay(); const tok=++selTok;
+  if(song.broken){ $('songName').innerHTML='<span class="err"></span>'; $('songName').firstChild.textContent='「'+song.label+'」在這台裝置讀不到了，請重新加入一次這首歌的音檔。'; return; }
+  if(!song.grid){ $('songName').textContent='讀取「'+song.label+'」…'; try{ await ensureGrid(song); if(!song.url) song.url=URL.createObjectURL(song.file); }catch(e){ if(tok===selTok) $('songName').innerHTML='<span class="err">這首歌讀不回來，請重新加入音檔。</span>'; return; } if(tok!==selTok) return; $('songName').textContent=''; }
+  S.audio=song; S.grid=song.grid; if(store.get('cur',null)!==song.key) store.set('cur',song.key); const pl=$('player'); if(WK&&song.file&&!song.memd&&!song.burl){ try{ song.file=await toMem(song.file,aType(song.file,song.name||song.label)); song.memd=true; }catch(e){ diag('song-mem',e,{name:song.label}); song.noLocal=true; } if(tok!==selTok) return; } if(song.file&&!song.burl&&!song.noLocal&&(!song.bytes||Math.abs(song.file.size-song.bytes)<64)) song.burl=URL.createObjectURL(song.file); pl.src=song.burl||song.url; curSlot=-2; refresh(); const kc=keep&&keep.clip; if(kc&&kc.slot!=null&&S.slots[kc.slot]){ const sl=S.slots[kc.slot]; seekTo(sl.t0+Math.min(keep.into||0,(sl.t1-sl.t0)*0.5)); } else seekTo(0); if(keep&&keep.play){ const go=()=>{ if(S.audio===song) startPlay(); }; if(pl.readyState>=1) go(); else pl.addEventListener('loadedmetadata',go,{once:true}); } }
+function switchSong(i){ const t=$('player').currentTime||0, k=slotAt(t), sl=k>=0?S.slots[k]:null; selectSong(i,{clip:sl&&sl.clip,into:sl?t-sl.t0:0,play:playing}); }
+function renderPvSongs(){ const box=$('pvSongs'); box.textContent=''; if(S.songs.length<2){ box.hidden=true; return; } box.hidden=false; S.songs.forEach((song,i)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=String.fromCharCode(65+i)+' · '+song.label; b.title=song.label; b.className=song===S.audio?'on':''; b.setAttribute('aria-pressed',song===S.audio); b.onclick=()=>{ if(song!==S.audio) switchSong(i); }; box.append(b); }); }
+function renderSongs(){ renderPvSongs(); const nc=S.songs.filter(x=>x.cloudNo); const ne=$('songCloud'); if(ne){ const up=S.songs.filter(x=>x.uploading); ne.hidden=!nc.length&&!up.length; const miss=Object.entries(store.get('songs',{})).filter(([k])=>!S.songs.some(x=>x.key===k)), bad=nc.filter(x=>x.kept===false||x.broken);
+    ne.hidden=!nc.length&&!miss.length; ne.textContent=(nc.length&&!OFFLINE?'手機不收音樂檔，歌存在這台裝置上'+(bad.length?'；但這台裝置沒存住「'+bad.map(x=>x.label).join('」「')+'」，重開頁面要再選一次':'，重開頁面還在')+'。':'')+(miss.length?'這台裝置還沒有「'+miss.map(([,v])=>v.label).join('」「')+'」，選一次同一個音檔就好，拍子和片段長短都記著。':'');
+    if(miss.length){ const b=document.createElement('button'); b.type='button'; b.textContent='選音檔'; b.onclick=()=>$('audioFile').click(); ne.append(' ',b); } const rt=[]; if(rt.length){ const b=document.createElement('button'); b.type='button'; b.textContent='再試一次存到手機'; b.onclick=()=>{ for(const x of rt){ x.cloudNo=false; x.asset=null; cloudPutSong(x); } renderSongs(); }; ne.append(' ',b); } } const box=$('songTabs'); box.textContent=''; S.songs.forEach((song,i)=>{ const b=document.createElement('button'); b.type='button'; b.textContent=song.label+(song.grid?' · '+song.grid.bpm:'')+(song.cloudNo?'（這台裝置）':''); b.className=song===S.audio?'on':''; b.setAttribute('aria-pressed',song===S.audio); b.onclick=()=>{ if(song!==S.audio) switchSong(i); }; box.append(b); });
+  $('songDel').hidden=!S.audio; if(S.songs.length>1&&!$('songName').textContent) $('songName').textContent='點歌名切換，片段和順序不會變，預覽會停在同一個片段'; }
+let songDelArm=0; $('songDel').onclick=e=>{ const btn=e.currentTarget, song=S.audio; if(!song) return; if(Date.now()-songDelArm>4000){ songDelArm=Date.now(); btn.textContent='再按一次確認移除'; setTimeout(()=>{ btn.textContent='移除這首歌'; },4000); return; } songDelArm=0; btn.textContent='移除這首歌'; stopPlay();
+  try{ DB.ok&&DB.db.transaction('cache','readwrite').objectStore('cache').delete('song:'+song.key); }catch(e){} if(Cloud.ok){ Cloud.db.doc('kdsongs/'+docId(song.key)).delete().catch(()=>{}); if(song.asset) Cloud.assets.delete(song.asset).catch(()=>{}); }
+  songListDel(song.key); S.songs.splice(S.songs.indexOf(song),1); S.audio=null; S.grid=null; $('player').removeAttribute('src'); if(S.songs.length) selectSong(0); else refresh(); };
+function saveGrid(){ const g=S.grid; store.set('grid:'+S.audio.key,{bpm:g.bpm,segs:g.segs,label:g.label}); g.energy=barEnergy(g,g.ft); refresh(); }
+function shiftGrid(dt){ if(!S.grid) return; const g=S.grid; g.segs=g.segs.map(s=>({t0:Math.max(0,s.t0+dt),end:s.end})); g.src='saved'; saveGrid(); }
+$('dbPrev').onclick=()=>shiftGrid(-60/S.grid.bpm); $('dbNext').onclick=()=>shiftGrid(60/S.grid.bpm);
+$('halfBeat').onclick=()=>shiftGrid(30/S.grid.bpm);
+$('reDetect').onclick=async()=>{ const song=S.audio, btn=$('reDetect'); if(!song||btn.disabled) return; stopPlay(); btn.disabled=true; btn.textContent='分析中…'; try{ if(mem['grid:'+song.key]){ delete mem['grid:'+song.key]; store.set('cur',store.get('cur',song.key)); } store.set('auto:'+song.key,true); if(!song.file&&song.asset){ const c=await cacheGet('a:'+song.asset); if(c&&c.blob) song.file=c.blob; } await new Promise(r=>setTimeout(r,30)); await ensureGrid(song,true); song.grid.redone=true; if(S.audio===song){ S.grid=song.grid; curSlot=-2; refresh(); seekTo(0); } }catch(e){ $('gridSrc').innerHTML='<span class="pill warn">這次沒抓成功，再按一次試試</span>'; diag('redetect',e,{}); } btn.disabled=false; btn.textContent='重新抓拍子'; }; $('nudgeM').onclick=()=>shiftGrid(-0.01); $('nudgeP').onclick=()=>shiftGrid(0.01);
+
+
+/* ---------- highlight finder: samples each video's motion so a long clip plays its liveliest seconds ---------- */
+const MOT=new Map(); const MotS={busy:false,cur:null,tok:0};
+function motSig(c){ return (c.trimmed?'t':'f')+(c.dur||0).toFixed(1); }
+function motOf(c){ const e=MOT.get(c.key); return e&&e.sig===motSig(c)?e:null; }
+function winMean(e,a,len,lowW){ const r=e.r, m=e.m; let i0=Math.max(0,Math.floor(a*r)), i1=Math.min(m.length,Math.max(i0+1,Math.ceil((a+len)*r))); let s=0, lo=1e9; for(let i=i0;i<i1;i++){ s+=m[i]; if(m[i]<lo) lo=m[i]; } const mean=s/Math.max(1,i1-i0)/10; return lowW?mean*(1-lowW)+lo/10*lowW:mean; }
+function bestWin(c,need){ const e=motOf(c); if(!e||!c.dur) return null; const d=c.dur, room=d-need; if(room<=0.05) return {s:0,v:winMean(e,0,d)};
+  const pad=Math.min(0.4,room/2), lo=pad, hi=room-pad, step=1/e.r/2; let best=null;
+  for(let a=lo;a<=hi+1e-6;a+=step){ const v=winMean(e,a,need,0.35)-0.15*Math.abs((a+need/2)-d/2)/d; if(!best||v>best.v) best={s:a,v}; }
+  if(!best) best={s:room/2,v:winMean(e,room/2,need)}; best.raw=winMean(e,best.s,need); return best; }
+function bestStart(c,need){ if(!c.mot0||c.mot0.sig!==motSig(c)) c.mot0={sig:motSig(c),k:new Map()}; const key=need.toFixed(2); if(c.mot0.k.has(key)) return c.mot0.k.get(key); const w=bestWin(c,need); const v=w?+w.s.toFixed(2):null; if(v!=null) c.mot0.k.set(key,v); return v; }
+let lastInput=0; for(const ev of ['pointerdown','keydown','wheel','touchmove']) addEventListener(ev,()=>{ lastInput=performance.now(); },{capture:true,passive:true}); addEventListener('scroll',()=>{ lastInput=performance.now(); },{capture:true,passive:true});
+function motIdle(){ return !playing&&!exporting&&$('ed').hidden&&!thumbBusy&&!clicking&&!Drag.on&&document.visibilityState!=='hidden'&&performance.now()-lastInput>3000; }
+const MOTFAIL=new Map(); // clips whose motion check failed once, on any device: not retried every time the page opens
+async function motionOf(c,tok){ const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url;
+  await new Promise(res=>{ v.onloadeddata=res; v.onerror=res; setTimeout(res,8000); }); const d=c.dur||(isFinite(v.duration)?v.duration:0); if(!v.videoWidth||!d){ v.removeAttribute('src'); v.load(); return null; }
+  const r=Math.max(0.5,Math.min(3,180/d)), n=Math.max(2,Math.floor(d*r)), cv=document.createElement('canvas'); cv.width=32; cv.height=32; const x=cv.getContext('2d',{willReadFrequently:true}); let prev=null; const m=[];
+  for(let i=0;i<n;i++){ while(!motIdle()){ if(tok!==MotS.tok) break; await new Promise(z=>setTimeout(z,400)); } if(tok!==MotS.tok||!S.clips.includes(c)){ v.removeAttribute('src'); v.load(); return null; }
+    await seekVideo(v,Math.min(d-0.04,(i+0.5)/r),true); x.drawImage(v,0,0,32,32); const px=x.getImageData(0,0,32,32).data, g=new Float32Array(1024); for(let k=0;k<1024;k++) g[k]=px[k*4]*0.3+px[k*4+1]*0.59+px[k*4+2]*0.11;
+    if(prev){ let s=0; for(let k=0;k<1024;k++) s+=Math.abs(g[k]-prev[k]); m.push(Math.round(s/1024*10)); } else m.push(0); prev=g; await new Promise(z=>setTimeout(z,24)); }
+  if(m.length>1) m[0]=m[1]; v.removeAttribute('src'); v.load(); return {key:c.key,sig:motSig(c),r:+r.toFixed(4),m}; }
+async function pumpMotion(){ if(MotS.busy||WK) return; MotS.busy=true; const tok=MotS.tok;
+  for(;;){ if(tok!==MotS.tok) break; const c=S.clips.find(x=>x.type==='video'&&!x.bad&&x.dur>=4&&x.url&&!motOf(x)&&!x.motFail&&MOTFAIL.get(x.key)!==motSig(x)); if(!c) break; MotS.cur=c; scheduleRefresh();
+    let e=null; try{ e=await motionOf(c,tok); }catch(err){ e=null; } MotS.cur=null; if(tok!==MotS.tok) break; if(!e){ c.motFail=true; if(tok===MotS.tok&&Cloud.ok){ MOTFAIL.set(c.key,motSig(c)); Cloud.db.doc('kdmot/'+docId(c.key)).set({key:c.key,sig:motSig(c),fail:1}).catch(()=>{}); } continue; }
+    MOT.set(c.key,e); c.mot0=null; if(Cloud.ok) Cloud.db.doc('kdmot/'+docId(c.key)).set(e).catch(()=>{}); scheduleRefresh(); }
+  MotS.busy=false; MotS.cur=null; scheduleRefresh(); pcKick(); }
+async function loadMotion(){ if(!Cloud.ok) return; try{ const docs=(await Cloud.db.collection('kdmot').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); for(const e of docs){ if(e&&e.key&&Array.isArray(e.m)&&e.r) MOT.set(e.key,e); else if(e&&e.key&&e.fail) MOTFAIL.set(e.key,e.sig); } }catch(e){} S.clips.forEach(c=>c.mot0=null); }
+const BEATS=[1,2,4,8,16];
+function tipFor(c){ if(c.type!=='video'||c.bad||!S.grid||c.slot==null||c.beats) return null; if((store.get('tipOff',{}))[c.key+'@'+(S.audio&&S.audio.key)]) return null;
+  const s=S.slots[c.slot]; if(!s) return null; const p=60/S.grid.bpm, L=s.t1-s.t0, sp=c.speed||1, D=(c.dur||0)/sp; if(!D) return null; const sec=b=>(b*p).toFixed(1);
+  if(D<L-0.15){ let b=1; for(const x of BEATS) if(x*p<=D+0.05) b=x; if(b*p<L-0.05) return {beats:b,html:'影片只有 <b>'+D.toFixed(1)+' 秒</b>，這一格要 '+L.toFixed(1)+' 秒，最後會停住不動。建議改成 <b>'+b+' 拍（'+sec(b)+' 秒）</b>。'}; return null; }
+  const e=motOf(c); if(!e||D<L*3) return null; const base=bestWin(c,L*sp); if(!base) return null;
+  for(const b of [8,4]){ const len=b*p; if(len<=L+0.05||len*sp>(c.dur||0)-0.2) continue; const w=bestWin(c,len*sp); if(!w) continue;
+    if(w.raw>=3&&w.raw>=base.raw*0.7) return {beats:b,html:'這段有 '+D.toFixed(0)+' 秒，這裡只用 '+L.toFixed(1)+' 秒。精彩的地方滿長的，可以給它 <b>'+b+' 拍（'+sec(b)+' 秒）</b>，從 '+fmt(w.s)+' 開始。'}; }
+  if(base.raw<1.2&&D>=L*3) return {beats:0,html:'這支影片幾乎沒在動，'+L.toFixed(1)+' 秒剛好，不需要放長。',info:true};
+  return null; }
+function autoLine(c){ if(c.type!=='video'||c.bad) return ''; if(c.saving) return c.dur>KEEP_MAX?'正在留下動作最多的 30 秒存到手機…':'正在壓縮後存到手機…'; if(MotS.cur===c) return '正在找這支影片動作最多的幾秒…'; if(c.inp!=null||c.slot==null) return ''; const s=S.slots[c.slot]; if(!s) return ''; const need=(c.beats===-1?0:(s.t1-s.t0)*(c.speed||1)); if(!need||!motOf(c)||(c.dur||0)<need+0.5) return '';
+  const a=inPoint(c,s.t1-s.t0); return '自動用 '+fmt(a)+'–'+fmt(a+need)+'（整支 '+fmt(c.dur)+'，這段動作最多）。想換別段按「選段落」。'; }
+function applyTip(c,t){ if(!t||t.info) return; c.beats=t.beats; saveClipOpts(); refresh(); }
+function dismissTip(c){ const o=Object.assign({},store.get('tipOff',{})); o[c.key+'@'+(S.audio&&S.audio.key)]=1; store.set('tipOff',o); refresh(); }
+$('bigAll').onclick=()=>choose30(S.clips.filter(waitsChoice));
+$('tipAll').onclick=()=>{ const list=S.clips.map(c=>[c,tipFor(c)]).filter(([c,t])=>t&&!t.info); if(!list.length) return; for(const [c,t] of list) c.beats=t.beats; saveClipOpts(); refresh(); };
+
+
+/* ---------- device copy of cloud files: preview plays from the phone instead of downloading every time ---------- */
+function cacheGet(k){ return new Promise(res=>{ if(!DB.ok) return res(null); try{ const rq=DB.db.transaction('cache','readonly').objectStore('cache').get(k); rq.onsuccess=()=>res(rq.result||null); rq.onerror=()=>res(null); }catch(e){ res(null); } }); }
+function cachePut(rec){ return new Promise(res=>{ if(!DB.ok) return res(false); try{ const tx=DB.db.transaction('cache','readwrite'); tx.objectStore('cache').put(rec); tx.oncomplete=()=>res(true); tx.onerror=tx.onabort=()=>res(false); }catch(e){ res(false); } }); }
+function recover(c){ if(c.recovered) return false; const a=c.asset||c.srcAsset; if(!a) return false; c.recovered=true; c.idb=false; c.murl=null; try{ DB.ok&&DB.db.transaction('cache','readwrite').objectStore('cache').delete('a:'+a); }catch(e){}
+  const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); } c.file=null; c.bad=false; c.fromCache=false; c.dlFail=true; if(c.type==='video'){ c.url=assetUrl(a); fetch(assetUrl(a)).then(r=>r.ok?r.blob():null).then(b=>{ if(!b||c.file||!S.clips.includes(c)) return; c.file=b; const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); } c.url=URL.createObjectURL(b); scheduleRefresh(); }).catch(()=>{}); } for(const k of [...photoCache.keys()]) if(k.startsWith(c.id+':')) photoCache.delete(k); return true; }
+function useLocal(c,blob){ c.file=blob; if(c.type==='video'){ if(WK){ c.idb=true; return; } const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); } c.url=URL.createObjectURL(blob); } }
+const Warm={busy:false,done:0,total:0};
+async function warmCache(){ if(OFFLINE||WK||Warm.busy||Warm.broken||!DB.ok||!Cloud.ok) return; Warm.busy=true;
+  const order=()=>{ const seen=new Set(), out=[]; for(const sl of S.slots){ if(!seen.has(sl.clip)){ seen.add(sl.clip); out.push(sl.clip); } } for(const c of S.clips) if(!seen.has(c)){ seen.add(c); out.push(c); } return out.filter(c=>c.asset&&!c.file&&!c.dlFail); };
+  Warm.total=order().length; Warm.done=0; showSync();
+  for(;;){ const list=order(); if(!list.length) break; const c=list[0];
+    try{ const r=await fetch(assetUrl(c.asset)); if(!r.ok) throw new Error(r.status); const blob=await r.blob(); const sz=blob.size; await cachePut({key:'a:'+c.asset,blob}); const back=await cacheGet('a:'+c.asset); if(!back||!back.blob||back.blob.size!==sz){ Warm.broken=true; break; }
+      while(playing||exporting) await new Promise(z=>setTimeout(z,600)); if(c.asset&&!c.file){ useLocal(c,back.blob); c.fromCache=true; } Warm.done++; if(Warm.done%4===0) scheduleRefresh(); showSync();
+    }catch(e){ c.dlFail=true; } }
+  Warm.busy=false; showSync(); scheduleRefresh(); }
+async function dropDeviceCopies(){ try{ const recs=await cacheKeys('a:'); if(!recs.length) return; const tx=DB.db.transaction('cache','readwrite'), st=tx.objectStore('cache'); for(const r of recs) st.delete(r.key); }catch(e){} }
+async function localFirst(){ if(OFFLINE) return; if(WK){ dropDeviceCopies(); return; } await Promise.all(S.clips.filter(c=>c.asset&&!c.file).map(async c=>{ const r=await cacheGet('a:'+c.asset); if(r&&r.blob&&r.blob.size>0&&(!c.bytes||Math.abs(r.blob.size-c.bytes)<64)){ useLocal(c,r.blob); c.fromCache=true; } }));
+  await Promise.all(S.songs.filter(x=>x.asset&&!x.file).map(async x=>{ const r=await cacheGet('a:'+x.asset); if(r&&r.blob) x.file=r.blob; })); }
+/* ---------- song analysis is kept, so switching songs or reopening needs no re-analysis ---------- */
+function anaPack(an){ const ft=an.ft, k=4, n=Math.floor(ft.F/k), rms=new Array(n); for(let i=0;i<n;i++){ let t=0; for(let j=0;j<k;j++) t+=ft.rms[i*k+j]; rms[i]=Math.round(t/k*10000); } return {v:2,bpm:an.bpm,segs:an.segs.map(x=>({t0:x.t0,end:x.end})),dt:ft.dt*k,F:n,dur:ft.dur,rms}; }
+function anaUnpack(o){ return {bpm:o.bpm,segs:o.segs.map(x=>({...x})),ft:{rms:Float32Array.from(o.rms,v=>v/10000),dt:o.dt,F:o.F,dur:o.dur}}; }
+async function anaSave(song,an){ const pk=anaPack(an); cachePut({key:'ana:'+song.key,v:pk}); if(Cloud.ok) Cloud.db.doc('kdana/'+docId(song.key)).set(pk).catch(()=>{}); }
+async function anaLoad(song){ const r=await cacheGet('ana:'+song.key); if(r&&r.v&&r.v.rms&&r.v.v>=2) return anaUnpack(r.v); if(Cloud.ok){ try{ const d=await Cloud.db.doc('kdana/'+docId(song.key)).get(); if(d.exists){ const v=d.data(); if(v&&v.rms&&v.v>=2){ cachePut({key:'ana:'+song.key,v}); return anaUnpack(v); } } }catch(e){} } return null; }
+async function ensureGrid(song,force){ if(song.grid&&!force) return true; let an=force?null:await anaLoad(song);
+  if(!an){ let blob=song.file; if(!blob&&song.asset){ const c=await cacheGet('a:'+song.asset); if(c&&c.blob) blob=c.blob; } if(!blob){ blob=await fileOf(song); cachePut({key:'a:'+song.asset,blob}); } song.file=blob; const buf=await decodeFile(blob); await new Promise(r=>setTimeout(r,30)); an=analyze(buf); window.__rkAnaN=(window.__rkAnaN||0)+1; anaSave(song,an); }
+  makeGrid(song,an); return true; }
+async function preAnalyze(){ for(const song of S.songs.slice()){ if(song.grid) continue; while(playing||exporting) await new Promise(z=>setTimeout(z,800)); try{ await ensureGrid(song); renderSongs(); }catch(e){} } }
+
+/* ---------- clips ---------- */
+const thumbQ=[]; let thumbBusy=false;
+const DB={db:null,ok:false,full:false};
+function idbOpen(){ if(DB.ok) return Promise.resolve(true); if(DB.opening) return DB.opening; return DB.opening=new Promise(res=>{ try{ const r=indexedDB.open('recapEditor',2); r.onupgradeneeded=()=>{ const d=r.result; if(!d.objectStoreNames.contains('clips')) d.createObjectStore('clips',{keyPath:'key'}); if(!d.objectStoreNames.contains('cache')) d.createObjectStore('cache',{keyPath:'key'}); }; r.onsuccess=()=>{ DB.db=r.result; DB.ok=true; res(true); }; r.onerror=()=>res(false); r.onblocked=()=>res(false); setTimeout(()=>res(false),4000); }catch(e){ res(false); } }); }
+function idbTx(mode,fn){ return new Promise((res,rej)=>{ if(!DB.ok) return rej(new Error('nodb')); try{ const tx=DB.db.transaction('clips',mode), rq=fn(tx.objectStore('clips')); tx.oncomplete=()=>res(rq&&rq.result); tx.onerror=tx.onabort=()=>rej(tx.error||new Error('tx')); }catch(e){ rej(e); } }); }
+S.keep=store.get('keep',true); S.keepVideo=store.get('keepVideo',false);
+async function shrinkPhoto(file){ const b=await createImageBitmap(file); const k=Math.min(1,1920/Math.max(b.width,b.height)); const cv=document.createElement('canvas'); cv.width=Math.round(b.width*k); cv.height=Math.round(b.height*k); cv.getContext('2d').drawImage(b,0,0,cv.width,cv.height); b.close&&b.close();
+  return new Promise((res,rej)=>cv.toBlob(x=>x?res(x):rej(new Error('blob')),'image/jpeg',0.9)); }
+async function ensurePcm(c){ if(c.pcm||c.type!=='video'||c.noSound) return c.pcm||null; try{ const b=await decodeFile(await fileOf(c)); const ch=[]; for(let i=0;i<Math.min(2,b.numberOfChannels);i++) ch.push(new Float32Array(b.getChannelData(i))); c.pcm={sr:b.sampleRate,ch}; c.abuf=null; }catch(e){ c.noSound=true; } return c.pcm||null; }
+function slicePcm(p,a,len){ const i0=Math.max(0,Math.round(a*p.sr)), i1=Math.min(p.ch[0].length,i0+Math.round(len*p.sr)); return {sr:p.sr,ch:p.ch.map(x=>x.slice(i0,i1))}; }
+async function stashPut(c,blob){
+  if(Cloud.ok){ if(blob.size>LIMIT) throw {code:'too_large'}; const r=await Cloud.assets.upload(blob,{type:c.type==='photo'?'image/jpeg':'video/mp4'}); const old=c.asset; c.asset=r.id; cachePut({key:'a:'+r.id,blob});
+    await Cloud.db.doc('kdclips/'+docId(c.key)).set({key:c.key,name:c.name,type:c.type,asset:r.id,dur:c.dur||0,trimmed:!!c.trimmed,osize:c.osize||0,date:c.date||0,bytes:blob.size,thumb:c.thumb?c.thumb.toDataURL('image/jpeg',0.6):''});
+    if(old&&old!==r.id) Cloud.assets.delete(old).catch(()=>{}); if(DB.ok) idbTx('readwrite',st=>st.delete(c.key)).catch(()=>{}); return; }
+  await idbTx('readwrite',st=>st.put({key:c.key,name:c.name,type:c.type,blob,date:c.date,osize:c.osize,dur:c.dur||0,trimmed:!!c.trimmed,pcm:c.trimmed?(c.pcm||null):null})); }
+function stashDel(c){ if(Cloud.ok){ Cloud.db.doc('kdclips/'+docId(c.key)).delete().catch(()=>{}); if(c.asset) Cloud.assets.delete(c.asset).catch(()=>{}); c.asset=null; } if(DB.ok) idbTx('readwrite',st=>st.delete(c.key)).catch(()=>{}); }
+
+function isBig(c){ return c.type==='video'&&!c.trimmed&&!c.stored&&Cloud.ok&&(c.osize||(c.file&&c.file.size)||0)>(window.__rkBig||LIMIT); }
+function waitsChoice(c){ return isBig(c)&&!c.bad&&!c.tooBig&&c.choice!=='auto'&&!c.saving; }
+function mb(c){ return ((c.osize||(c.file&&c.file.size)||0)/1048576).toFixed(0); }
+function choose30(list){ list.forEach(c=>{ c.choice='auto'; }); refresh(); storePending(); }
+const LIMIT=(window.__RK_OFFLINE?400:30)*1048576, KEEP_MAX=30; // a video over the cloud's 20 MB limit keeps its liveliest 30 seconds, re-encoded to fit
+async function autoTrim(c){ c.saving=true; showStore(); scheduleRefresh();
+  try{ if(!('VideoEncoder' in window)||!window.Mp4Muxer){ c.tooBig=true; return; }
+    for(let i=0;i<180&&!motOf(c)&&!c.motFail;i++) await new Promise(r=>setTimeout(r,500)); while(!motIdle()) await new Promise(r=>setTimeout(r,800)); if(!S.clips.includes(c)) return;
+    const d=c.dur||0, keep=Math.min(KEEP_MAX,d), w=keep<d?bestWin(c,keep):null, start=w?Math.max(0,Math.min(d-keep,w.s)):0;
+    if(!c.pcm&&!c.noSound) await ensurePcm(c); const r=await trimVideo(c,start,keep,()=>{});
+    if(!S.clips.includes(c)) return; const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); }
+    URL.revokeObjectURL(c.url); if(c.pcm){ c.pcm=slicePcm(c.pcm,start,r.dur); c.abuf=null; }
+    if(c.inp!=null) c.inp=Math.max(0,Math.min(r.dur-0.2,c.inp-start)); if(c.out!=null) c.out=Math.max(0.3,Math.min(r.dur,c.out-start));
+    c.file=r.blob; c.url=URL.createObjectURL(r.blob); c.dur=r.dur; c.trimmed=true; c.autoKept={from:start,of:d}; c.mot0=null; c.motFail=false; saveClipOpts();
+    await stashPut(c,r.blob); c.stored=true; c.bytes=r.blob.size;
+  }catch(e){ if(e&&e.code==='too_large') c.tooBig=true; else if(e&&(e.code==='rate_limited'||e.code==='store_unavailable'||e.code==='upstream_error')) await new Promise(r=>setTimeout(r,4000)); else c.tooBig=true; }
+  finally{ c.saving=false; showStore(); scheduleRefresh(); pumpMotion(); } }
+let storing=false;
+async function storePending(){ if(storing||!(DB.ok||Cloud.ok)||DB.full) return; storing=true; const big=isBig; const todo=()=>{ const l=S.clips.filter(c=>!c.stored&&!c.bad&&!c.tooBig&&c.thumb&&S.keep&&(c.type!=='video'||c.dur>0)&&!(big(c)&&c.choice!=='auto')); return l.filter(c=>!big(c)).concat(l.filter(big)); }; let tries=0;
+  for(;;){ const list=todo(); Cloud.busy=Cloud.ok?list.length:0; showSync(); const c=list[0]; if(!c) break;
+    try{ if(big(c)){ await autoTrim(c); continue; } let blob=await fileOf(c); if(c.type==='photo'&&!c.ready){ blob=await shrinkPhoto(blob); }
+      await stashPut(c,blob); if(c.type==='photo'){ c.file=blob; } if(c.type==='video'&&!c.trimmed) c.savedWhole=true; c.stored=true; c.bytes=blob.size; tries=0; showStore();
+    }catch(e){ const code=e&&e.code; if(code==='too_large'){ c.tooBig=true; continue; } if((code==='rate_limited'||code==='store_unavailable'||code==='upstream_error')&&tries<6){ tries++; await new Promise(r=>setTimeout(r,2500*tries)); continue; } DB.full=true; DB.why=code||'error'; break; } }
+  Cloud.busy=0; storing=false; showStore(); showSync(); cloudUsage(); }
+function showStore(){ const el=$('storeMsg'); if(!DB.ok&&!Cloud.ok){ el.textContent=Cloud.tried?'這個畫面不能儲存素材，每次要重選。':''; return; }
+  const st=S.clips.filter(c=>c.stored), mb=st.reduce((a,c)=>a+(c.bytes||0),0)/1048576; let t=st.length?'已存 '+st.length+' 個素材，約 '+(mb<10?mb.toFixed(1):Math.round(mb))+' MB'+(Cloud.ok?'（手機）':'（這台裝置）')+'。':'';
+  const vid=S.clips.filter(c=>c.type==='video'&&!c.stored&&!c.bad&&!c.tooBig&&!waitsChoice(c)).length; if(vid&&S.keep) t+='還有 '+vid+' 支影片在排隊存到手機，30 MB 以內的會整支存。'; const wt=S.clips.filter(waitsChoice).length; if(wt&&S.keep) t+=' '+wt+' 支超過 30 MB 的在等你選怎麼存。';
+  const big=S.clips.filter(c=>c.tooBig).length; if(big) t+=' 有 '+big+' 個存不了，相簿裡的原檔先別刪。';
+  if(DB.full) t+=' 儲存停住了（'+(DB.why==='quota_or_state'?'空間滿了':DB.why||'空間不夠')+'），後面的還沒存。'; el.innerHTML=DB.full?'<span class="err">'+t+'</span>':t; }
+function thumbFromData(c,data){ const cv=document.createElement('canvas'); cv.width=88; cv.height=116; c.thumb=cv; if(!data) return; const im=new Image(); im.onload=()=>{ cv.getContext('2d').drawImage(im,0,0,88,116); }; im.src=data; }
+async function restoreCloud(){ let st=null; try{ st=await Cloud.db.doc('kd/state').get(); }catch(e){}
+  const localNotes=mem.notes&&typeof mem.notes==='object'?{...mem.notes}:{}; let bringBack=0;
+  if(st&&st.exists){ const d=st.data();
+  if(d&&d.mem){ for(const k in d.mem) mem[k]=JSON.parse(JSON.stringify(d.mem[k])); } }
+  Cloud.base=JSON.parse(JSON.stringify(mem)); { const rn=mem.notes||{}; for(const k in localNotes) if(!(k in rn)&&localNotes[k]){ rn[k]=localNotes[k]; bringBack++; } if(bringBack) mem.notes=rn; } // names this device still has but the cloud lost come back
+  try{ localStorage.setItem('rk:all',JSON.stringify(mem)); }catch(e){}
+  S.density=store.get('density','auto'); S.fill=store.get('fill','stop'); S.pmax=store.get('pmax',2); S.keep=store.get('keep',true); $('keepPhotos').checked=S.keep; Cloud.loaded=true; Cloud.savedAt=Date.now(); if(bringBack) cloudDirty(); if(!OFFLINE){ const pb=$('packBox'); if(pb) pb.hidden=false; }
+  let docs=[]; try{ docs=(await Cloud.db.collection('kdclips').limit(1000).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
+  const pos=new Map(store.get('order',[]).map((k,i)=>[k,i])), ov=store.get('clipOpts',{}); docs.sort((a,b)=>(pos.get(a.key)??1e9)-(pos.get(b.key)??1e9));
+  for(const r of docs){ if(!r.asset||S.clips.some(c=>c.key===r.key)) continue; const o=ov[r.key]||{};
+    const c={id:++S.seq,file:null,asset:r.asset,key:r.key,name:r.name,type:r.type,url:r.type==='video'?assetUrl(r.asset):null,dur:r.dur||0,beats:o.beats||0,inp:o.inp??null,out:o.out??null,speed:o.spd||1,date:r.date||0,osize:r.osize,stored:true,trimmed:!!r.trimmed,bytes:r.bytes||0,isNew:false,tf:o.tf||null,snd:!!o.snd,pcm:null}; thumbFromData(c,r.thumb); S.clips.push(c); }
+  if(pos.size){ const known=S.clips.filter(c=>pos.has(c.key)).sort((a,b)=>pos.get(a.key)-pos.get(b.key)), rest=S.clips.filter(c=>!pos.has(c.key)); S.clips=known.concat(rest); }
+  let sd=[]; try{ sd=(await Cloud.db.collection('kdsongs').limit(200).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
+  for(const r of sd){ if(!r.asset||S.songs.some(x=>x.key===r.key)) continue; S.songs.push({file:null,asset:r.asset,key:r.key,dur:r.dur,bytes:r.bytes||0,url:assetUrl(r.asset),grid:null,label:r.label||r.name}); }
+  await Promise.all([loadMotion(),localFirst()]); refresh(); showStore(); cloudUsage(); pumpMotion(); setTimeout(warmCache,300);
+  if(!S.audio&&S.songs.length){ const cur=store.get('cur',null); let i=S.songs.findIndex(x=>x.key===cur); await selectSong(i<0?0:i); } preAnalyze();
+  (async()=>{ for(const c of S.clips.slice()){ if(c.snd&&!c.pcm&&c.stored) await ensurePcm(c); } })(); }
+
+function cacheKeys(prefix){ return new Promise(res=>{ if(!DB.ok) return res([]); try{ const out=[]; const rq=DB.db.transaction('cache','readonly').objectStore('cache').openCursor(IDBKeyRange.bound(prefix,prefix+'\uffff')); rq.onsuccess=()=>{ const cur=rq.result; if(cur){ out.push(cur.value); cur.continue(); } else res(out); }; rq.onerror=()=>res(out); }catch(e){ res([]); } }); }
+async function restoreLocalSongs(){ const recs=await cacheKeys('song:'); let added=0; for(const r of recs){ const key=r.key.slice(5); if(!(r.buf||r.blob)||S.songs.some(x=>x.key===key)) continue; let blob=null, broken=false; if(r.buf){ blob=new Blob([r.buf],{type:r.type||aType(null,r.name)}); } else { blob=r.blob; if(WK){ try{ blob=await toMem(r.blob,aType(r.blob,r.name)); }catch(e){ broken=true; diag('song-mem',e,{name:r.name}); } } } const song={file:broken?null:blob,key,dur:r.dur,url:broken?'':URL.createObjectURL(blob),memd:WK&&!broken,broken,grid:null,label:r.label||r.name,name:r.name,cloudNo:true,cloudWhy:'',retryable:false,kept:!!r.buf}; S.songs.push(song); if(!broken&&!r.buf) keepSongHere(song); if(!(key in store.get('songs',{}))) songListAdd(song); added++; }
+  if(added){ renderSongs(); preAnalyze(); } }
+async function restoreAll(){ await idbOpen(); const cloud=await cloudInit(); Cloud.tried=true; showSync(); if(cloud){ try{ await restoreCloud(); }catch(e){ Cloud.loaded=true; } } await restoreStored(); await restoreLocalSongs(); if(S.songs.length){ const cur=store.get('cur',null); const i=S.songs.findIndex(x=>x.key===cur); if(i>=0&&(!S.audio||S.audio.key!==cur)) selectSong(i); else if(!S.audio) selectSong(0); } showSync(); }
+async function restoreStored(){ if(!(await idbOpen())){ showStore(); return; } try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{}); }catch(e){}
+  let recs=[]; try{ recs=await idbTx('readonly',st=>st.getAll()); }catch(e){}
+  const pos=new Map(store.get('order',[]).map((k,i)=>[k,i])), ov=store.get('clipOpts',{}); recs.sort((a,b)=>(pos.get(a.key)??1e9)-(pos.get(b.key)??1e9));
+  for(const r of recs){ if(!r.blob||S.clips.some(c=>c.key===r.key)) continue; const o=ov[r.key]||{};
+    const c={id:++S.seq,file:r.blob,key:r.key,name:r.name,type:r.type,url:r.type==='video'?URL.createObjectURL(r.blob):null,dur:r.dur||0,beats:o.beats||0,inp:o.inp??null,out:o.out??null,speed:o.spd||1,date:r.date||0,osize:r.osize,stored:!Cloud.ok,trimmed:!!r.trimmed,bytes:r.blob.size,isNew:false,tf:o.tf||null,snd:!!o.snd,pcm:r.pcm||null}; if(WK&&c.type==='video'){ c.idb=true; memUrl(c); } S.clips.push(c); thumbQ.push(c); }
+  if(recs.length){ refresh(); pumpThumbs(); } showStore(); }
+$('keepPhotos').checked=S.keep;
+$('keepPhotos').onchange=e=>{ S.keep=e.target.checked; store.set('keep',S.keep); DB.full=false; storePending(); showStore(); };
+const baseKey=n=>n.replace(/\.[^.]+$/,'').toLowerCase();
+let missing=0;
+$('clipFiles').addEventListener('change', e=>{
+  const ov=store.get('clipOpts',{}), saved=store.get('order',[]), have=new Set(S.clips.map(c=>c.key)); let added=0;
+  for(const f of e.target.files){ const isV=f.type.startsWith('video')||/\.(mov|mp4|m4v)$/i.test(f.name); let key=baseKey(f.name);
+    if(have.has(key)){ const same=S.clips.find(c=>c.key===key); if(same&&(same.osize??(same.file&&same.file.size))===f.size){ fillCopies(key,same,f); continue; } key+='|'+f.size; if(have.has(key)) continue; }
+    have.add(key); const o=ov[key]||{};
+    const c={id:++S.seq,file:f,key,name:f.name,type:isV?'video':'photo',url:isV?URL.createObjectURL(f):null,dur:0,beats:o.beats||0,inp:o.inp??null,out:o.out??null,speed:o.spd||1,date:f.lastModified||0,osize:f.size,tf:o.tf||null,snd:!!o.snd,isNew:saved.length>0&&!saved.includes(key)};
+    S.clips.push(c); thumbQ.push(c); added++; fillCopies(key,c,f); }
+  if(saved.length){ const pos=new Map(saved.map((k,i)=>[k,i])); const known=S.clips.filter(c=>pos.has(c.key)).sort((a,b)=>pos.get(a.key)-pos.get(b.key)), rest=S.clips.filter(c=>!pos.has(c.key)); S.clips=known.concat(rest); }
+  e.target.value=''; refresh(); pumpThumbs();
+});
+function persistNames(){ const nm=store.get('names',{}); let ch=false; for(const c of S.clips){ const v=(c.type==='video'?'v:':'p:')+c.name; if(nm[c.key]!==v){ nm[c.key]=v; ch=true; } } if(ch) store.set('names',nm); }
+function missingKeys(){ const here=new Set(S.clips.map(c=>c.key)); return store.get('order',[]).filter(k=>!here.has(k)); }
+function noteOf(k){ return (store.get('notes',{})[k])||''; }
+function setNote(k,v){ const nm=Object.assign({},store.get('notes',{})); v=(v||'').replace(/\s+/g,' ').trim().slice(0,60); if(v) nm[k]=v; else delete nm[k]; store.set('notes',nm); }
+function editNote(c,box){ const inp=Object.assign(document.createElement('input'),{type:'text',value:noteOf(c.key),maxLength:60,placeholder:'例如：海邊跳起來那段',className:'noteIn'}); inp.setAttribute('aria-label','片段名稱或備註'); let done=false; window.__noteEd=true; const fin=save=>{ if(done) return; done=true; window.__noteEd=false; if(save) setNote(c.key,inp.value); refresh(); }; inp.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); fin(true); } else if(e.key==='Escape'){ fin(false); } }; inp.onblur=()=>fin(true); box.textContent=''; box.append(inp); inp.focus(); inp.select(); }
+function keyLabel(k){ const v=store.get('names',{})[k]; return v?{name:v.slice(2)+(k.includes('#')?'（複本 '+k.split('#')[1]+'）':''),video:v[0]==='v'}:{name:k.split('|')[0].toUpperCase(),video:null}; }
+function persistOrder(){ if(!S.clips.length) return; persistNames(); const prev=store.get('order',[]), cur=S.clips.map(c=>c.key), here=new Set(cur), out=[]; let i=0; missing=0;
+  for(const k of prev){ if(here.has(k)){ if(i<cur.length) out.push(cur[i++]); } else { out.push(k); missing++; } }
+  while(i<cur.length) out.push(cur[i++]); store.set('order',[...new Set(out)]); }
+function forgetKey(k){ store.set('order',store.get('order',[]).filter(x=>x!==k)); if(noteOf(k)) setNote(k,''); const nm=store.get('names',{}); if(k in nm){ delete nm[k]; store.set('names',nm); } }
+function copyKey(base){ const root=base.split('#')[0], used=new Set(S.clips.map(c=>c.key).concat(store.get('order',[]))); let n=2; while(used.has(root+'#'+n)) n++; return root+'#'+n; }
+function makeCopy(src,key,file){ const o=(store.get('clipOpts',{})[key])||null; const c={id:++S.seq,file,key,srcAsset:src.asset||src.srcAsset||null,name:src.name,type:src.type,url:src.type==='video'?URL.createObjectURL(file):null,dur:src.dur||0,date:src.date,osize:src.osize,trimmed:!!src.trimmed,ready:!!src.stored||!!src.ready,stored:false,asset:null,bytes:0,isNew:false,pcm:src.pcm||null,noSound:src.noSound,
+    beats:o?o.beats||0:src.beats,inp:o?o.inp??null:src.inp,out:o?o.out??null:src.out,speed:o?o.spd||1:src.speed||1,snd:o?!!o.snd:!!src.snd,tf:o?o.tf||null:(src.tf?{...src.tf}:null)}; if(WK&&src.idb&&c.type==='video'){ c.idb=true; c.url=src.url; if(!(src.asset||src.srcAsset)) memUrl(c); } return c; }
+async function duplicateClip(src){ let f; try{ f=await fileOf(src); }catch(e){ return; } const c=makeCopy(src,copyKey(src.key),f); if(noteOf(src.key)) setNote(c.key,noteOf(src.key)); S.clips.splice(S.clips.indexOf(src)+1,0,c); thumbQ.push(c); saveClipOpts(); refresh(); pumpThumbs(); }
+function fillCopies(key,src,file){ const here=new Set(S.clips.map(c=>c.key)); let made=0; for(const k of store.get('order',[])){ if(k.startsWith(key+'#')&&!here.has(k)){ const c=makeCopy(src,k,file); c.ready=false; c.trimmed=false; S.clips.push(c); thumbQ.push(c); here.add(k); made++; } } return made; }
+function moveClip(from,to){ to=Math.max(0,Math.min(S.clips.length-1,to)); if(from===to) return; const c=S.clips.splice(from,1)[0]; c.isNew=false; S.clips.splice(to,0,c); refresh(); const el=document.querySelector('[data-id="'+c.id+'"]'); el&&el.scrollIntoView({block:'nearest'}); }
+async function pumpThumbs(){ if(thumbBusy) return; thumbBusy=true;
+  while(thumbQ.length){ const c=thumbQ.shift(); if(!S.clips.includes(c)) continue; const cv=document.createElement('canvas'); cv.width=88; cv.height=116; const x=cv.getContext('2d');
+    try{ if(c.type==='photo'){ let b; try{ b=await createImageBitmap(c.file,{resizeHeight:160}); }catch(e){ b=await createImageBitmap(c.file); } drawFit(x,b,b.width,b.height,88,116); b.close&&b.close(); }
+      else { const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url;
+        await new Promise((res,rej)=>{ v.onloadedmetadata=res; v.onerror=rej; setTimeout(()=>rej({timeout:1}),15000); }); c.dur=isFinite(v.duration)?v.duration:0;
+        await new Promise(res=>{ v.onseeked=res; setTimeout(res,2500); v.currentTime=Math.min(0.4,c.dur/2); }); drawFit(x,v,v.videoWidth,v.videoHeight,88,116); v.removeAttribute('src'); v.load(); }
+    }catch(e){ if(recover(c)){ thumbQ.push(c); continue; } if(e&&e.timeout&&(c.thumbTry=(c.thumbTry||0)+1)<3){ thumbQ.push(c); continue; } c.bad=true; }
+    if(c.snd&&!c.pcm) await ensurePcm(c);
+    c.thumb=cv; const el=document.querySelector('[data-id="'+c.id+'"] .ph'); if(el) el.replaceWith(cv);
+    if(c.type==='video'||c.bad) scheduleRefresh(); }
+  thumbBusy=false; scheduleRefresh(); storePending(); pumpMotion(); }
+let rT=0; function scheduleRefresh(){ clearTimeout(rT); rT=setTimeout(refresh,250); }
+function saveClipOpts(){ const o={}; const prev=store.get('clipOpts',{}); for(const k in prev) o[k]=prev[k]; S.clips.forEach(c=>{ if(c.beats||c.inp!=null||c.tf||c.snd||c.out!=null||(c.speed&&c.speed!==1)) o[c.key]={beats:c.beats,inp:c.inp,out:c.out??null,tf:c.tf,snd:!!c.snd,spd:c.speed||1}; else delete o[c.key]; }); store.set('clipOpts',o); }
+$('sortName').onclick=()=>{ S.clips.forEach(c=>c.isNew=false); S.clips.sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})); refresh(); };
+$('sortDate').onclick=()=>{ S.clips.forEach(c=>c.isNew=false); S.clips.sort((a,b)=>a.date-b.date||a.name.localeCompare(b.name,undefined,{numeric:true})); refresh(); };
+let clearArm=0; $('clearClips').onclick=e=>{ const btn=e.currentTarget; if(Date.now()-clearArm>4000){ clearArm=Date.now(); btn.textContent='再按一次確認'; setTimeout(()=>{ btn.textContent='全部清除'; },4000); return; } clearArm=0; btn.textContent='全部清除'; stopPlay(); S.clips.forEach(c=>c.url&&URL.revokeObjectURL(c.url)); S.clips.forEach(c=>{ if(c.stored) stashDel(c); }); S.clips=[]; MotS.tok++; photoCache.clear(); if(DB.ok) idbTx('readwrite',st=>st.clear()).catch(()=>{}); DB.full=false; refresh(); showStore(); };
+
+const shotFmt=(()=>{ try{ return new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}); }catch(e){ return null; } })();
+function fmtShot(ms){ const d=new Date(ms); if(!shotFmt||isNaN(d)) return ''; const p={}; for(const x of shotFmt.formatToParts(d)) p[x.type]=x.value; const thisYear=new Date().getFullYear()+''; return (p.year!==thisYear?p.year+'/':'')+p.month+'/'+p.day+' '+p.hour+':'+p.minute; }
+function nowSlotClip(){ const k=slotAt($('player').currentTime||0); return k>=0?k:-9; }
+let markI=-1; function markNow(i){ if(i===markI) return; markI=i; const list=$('list'); const old=list.querySelector('.clip.now'); if(old) old.classList.remove('now'); const s=i>=0?S.slots[i]:null; if(!s) return; const row=list.querySelector('[data-id="'+s.clip.id+'"]'); if(!row) return; if(s.clip.slot===i) row.classList.add('now'); if(playing&&!Drag.on){ const lt=list.scrollTop, top=row.offsetTop-list.offsetTop; if(top<lt||top+row.offsetHeight>lt+list.clientHeight) list.scrollTo({top:Math.max(0,top-list.clientHeight/3),behavior:'smooth'}); } }
+function jumpTo(c){ if(c.slot==null||!S.slots[c.slot]) return; const was=playing; if(was) stopPlay(); { const sl=S.slots[c.slot]; seekTo(sl.t0+Math.min(0.03,(sl.t1-sl.t0)/3)); } markNow(c.slot); dockCheck(true); if(was) startPlay(); }
+const Drag={on:false};
+function dragStart(ev,i,row){ if(ev.button>0) return; ev.preventDefault(); const list=$('list'); const rows=[...list.querySelectorAll('.clip[data-id]')]; Drag.on=true; Drag.from=i; Drag.to=i; Drag.row=row; Drag.y=ev.clientY; row.classList.add('dragging'); const line=document.createElement('div'); line.className='dropline'; Drag.line=line; const tgt=ev.currentTarget; try{ tgt.setPointerCapture(ev.pointerId); }catch(e){}
+  const ids=rows.map(r=>r.dataset.id); const idxOf=id=>S.clips.findIndex(c=>String(c.id)===id);
+  const place=y=>{ let to=S.clips.length-1, before=null; for(const r of rows){ const b=r.getBoundingClientRect(); if(y<b.top+b.height/2){ before=r; to=idxOf(r.dataset.id); if(to>Drag.from) to--; break; } } const last=rows[rows.length-1]; line.style.top=((before?before.offsetTop:(last.offsetTop+last.offsetHeight+6))-4)+'px'; if(!line.parentNode) list.append(line); Drag.to=Math.max(0,to); };
+  let raf=0, lastY=ev.clientY; const edge=()=>{ if(!Drag.on) return; const b=list.getBoundingClientRect(); const d=lastY<b.top+40?-(b.top+40-lastY):lastY>b.bottom-40?(lastY-(b.bottom-40)):0; if(d){ list.scrollTop+=Math.max(-24,Math.min(24,d/2)); place(lastY); } raf=requestAnimationFrame(edge); }; raf=requestAnimationFrame(edge);
+  const mv=e=>{ lastY=e.clientY; place(e.clientY); }; const up=()=>{ tgt.removeEventListener('pointermove',mv); tgt.removeEventListener('pointerup',up); tgt.removeEventListener('pointercancel',up); cancelAnimationFrame(raf); Drag.on=false; row.classList.remove('dragging'); line.remove(); if(Drag.to!==Drag.from) moveClip(Drag.from,Drag.to); };
+  tgt.addEventListener('pointermove',mv); tgt.addEventListener('pointerup',up); tgt.addEventListener('pointercancel',up); place(ev.clientY); }
+const LT={on:false,pending:false}; // a finger is on the list: don't rebuild it under the finger (the tap would be lost)
+$('list').addEventListener('pointerdown',()=>{ LT.on=true; },true);
+const ltUp=()=>{ if(!LT.on) return; LT.on=false; if(LT.pending){ LT.pending=false; setTimeout(renderList,0); } }; addEventListener('pointerup',()=>setTimeout(ltUp,0),true); addEventListener('pointercancel',()=>setTimeout(ltUp,0),true);
+function renderList(){ if(window.__noteEd&&!document.querySelector('.noteIn')) window.__noteEd=false; if(window.__noteEd||Drag.on) return; if(LT.on){ LT.pending=true; return; }
+  const list=$('list'), keepScroll=list.scrollTop; list.textContent='';
+  const byKey=new Map(S.clips.map((c,i)=>[c.key,i])), saved=store.get('order',[]), plan=[]; const seen=new Set();
+  for(const k of saved){ if(byKey.has(k)){ plan.push(byKey.get(k)); seen.add(k); } else plan.push(k); } S.clips.forEach((c,i)=>{ if(!seen.has(c.key)) plan.push(i); });
+  const ghost=k=>{ const L=keyLabel(k), row=document.createElement('div'); row.className='clip gone'; const ph=Object.assign(document.createElement('div'),{className:'ph'}); const meta=document.createElement('div'); meta.className='meta';
+    meta.innerHTML='<div class="name"></div><div class="when"><span class="pill warn">不在這裡</span> '+(L.video===false?'照片':'影片')+'沒有存到，從相簿重選就會回到這個位置</div>'; meta.querySelector('.name').textContent=(noteOf(k)?noteOf(k)+' · ':'')+L.name;
+    const ctl=document.createElement('div'); ctl.className='ctl'; const rm=Object.assign(document.createElement('button'),{type:'button',textContent:'不用了，移除'}); rm.onclick=()=>{ forgetKey(k); refresh(); }; ctl.append(rm); row.append(ph,meta,ctl); return row; };
+  plan.forEach(it=>{ if(typeof it==='string'){ list.append(ghost(it)); return; } const c=S.clips[it], i=it; const s=c.slot!=null?S.slots[c.slot]:null; const row=document.createElement('div'); row.className='clip'+(s?'':' unused'); row.dataset.id=c.id;
+    const th=c.thumb||Object.assign(document.createElement('div'),{className:'ph'}); row.append(th);
+    const meta=document.createElement('div'); meta.className='meta';
+    const when=c.bad?'<span class="err">讀不了這個檔案</span>':s?fmt(s.t0)+' – '+fmt(s.t1)+'（'+(s.t1-s.t0).toFixed(2)+' 秒）':(S.grid?'沒排到':'');
+    meta.innerHTML='<div class="name"></div><div class="when">'+(c.isNew?'<span class="pill warn">新</span> ':'')+(c.tooBig?'<span class="pill warn">太大存不了</span> ':(!c.stored&&!c.bad&&S.keep)?'<span class="pill warn">'+(c.saving?'存檔中':waitsChoice(c)?'等你選怎麼存':'還沒存')+'</span> ':'')+(c.snd?'🔊 ':'')+((c.speed&&c.speed!==1)?c.speed+'× ':'')+(c.date?'<span class="dt">'+fmtShot(c.date)+'</span> · ':'')+(c.type==='video'?(c.trimmed?'影片（已裁成 ':'影片 ')+(c.dur?c.dur.toFixed(1)+' 秒'+(c.trimmed?'）':'')+' · ':''):'照片 · ')+when+'</div>'; { const nb=meta.querySelector('.name'), fn=c.name+(c.key.includes('#')?'（複本 '+c.key.split('#')[1]+'）':''), nt=noteOf(c.key); if(nt){ const b=Object.assign(document.createElement('b'),{className:'note1',textContent:nt}); const sm=Object.assign(document.createElement('span'),{className:'fname',textContent:' '+fn}); nb.append(b,sm); } else nb.textContent=fn; const pen=Object.assign(document.createElement('button'),{type:'button',className:'pen',textContent:nt?'改名':'取名'}); pen.setAttribute('aria-label','幫這個片段取名或寫備註'); pen.onclick=()=>editNote(c,nb); const nw=document.createElement('div'); nw.className='nameRow'; nb.replaceWith(nw); nw.append(nb,pen); } row.append(meta);
+    const ctl=document.createElement('div'); ctl.className='ctl';
+    const num=Object.assign(document.createElement('input'),{type:'number',min:1,max:S.clips.length,value:i+1,id:'pos'+c.id,className:'pos',inputMode:'numeric'}); num.setAttribute('aria-label','順序，輸入數字可以直接移到那個位置'); num.onchange=()=>{ const v=parseInt(num.value,10); if(v>=1) moveClip(i,v-1); else num.value=i+1; };
+    const sel=document.createElement('select'); sel.id='len'+c.id; sel.setAttribute('aria-label','這個片段佔幾拍'); [['0','自動'],['1','1 拍'],['2','2 拍'],['4','4 拍'],['8','8 拍'],['16','16 拍']].concat(c.type==='video'?[['-1','播完整段']]:[]).forEach(([v,t])=>sel.add(new Option(t,v))); sel.value=String(c.beats||0);
+    sel.onchange=()=>{ c.beats=+sel.value; saveClipOpts(); refresh(); };
+    const up=Object.assign(document.createElement('button'),{type:'button',textContent:'▲'}); up.setAttribute('aria-label','往前移'); up.disabled=i===0; up.onclick=()=>moveClip(i,i-1);
+    const dn=Object.assign(document.createElement('button'),{type:'button',textContent:'▼'}); dn.setAttribute('aria-label','往後移'); dn.disabled=i===S.clips.length-1; dn.onclick=()=>moveClip(i,i+1);
+    const rm=Object.assign(document.createElement('button'),{type:'button',textContent:'✕'}); rm.setAttribute('aria-label','移除'); rm.onclick=()=>{ forgetKey(c.key); if(c.stored) stashDel(c); S.clips.splice(i,1); refresh(); showStore(); cloudUsage(); };
+    const ed=Object.assign(document.createElement('button'),{type:'button',textContent:c.type==='video'?'選段落':'調整'}); ed.onclick=()=>openEditor(c);
+    const cp=Object.assign(document.createElement('button'),{type:'button',textContent:'複製'}); cp.setAttribute('aria-label','複製這個片段'); cp.onclick=()=>duplicateClip(c);
+    const gp=Object.assign(document.createElement('button'),{type:'button',textContent:'⠿',className:'grip'}); gp.setAttribute('aria-label','按住拖曳換位置（也可以用 ▲▼）'); gp.addEventListener('pointerdown',ev=>dragStart(ev,i,row)); gp.addEventListener('keydown',ev=>{ if(ev.key==='ArrowUp'){ ev.preventDefault(); moveClip(i,i-1); } else if(ev.key==='ArrowDown'){ ev.preventDefault(); moveClip(i,i+1); } }); ctl.append(gp,num,sel,ed,cp,rm); row.append(ctl); if(c.slot!=null&&c.slot===nowSlotClip()) row.classList.add('now'); meta.title='點這裡從這個片段開始預覽'; meta.onclick=ev=>{ if(ev.target.closest('button,input')) return; jumpTo(c); };
+    const al=autoLine(c); if(al){ const d=document.createElement('div'); d.className='tip auto'; d.textContent=al; row.append(d); }
+    if(waitsChoice(c)){ const d=document.createElement('div'); d.className='tip adv'; const sp=document.createElement('span'); const w=motOf(c)&&c.dur>KEEP_MAX?bestWin(c,KEEP_MAX):null;
+      sp.innerHTML='這支影片 <b>'+mb(c)+' MB</b>，超過手機一個檔案 30 MB 的上限，不能整支存。'+(w?'建議留 <b>'+fmt(w.s)+'–'+fmt(w.s+KEEP_MAX)+'</b>，這 30 秒動作最多。':c.dur>KEEP_MAX?'可以留動作最多的 30 秒。':'')+'選之前不會存，也不會被剪。'; d.append(sp);
+      const a=Object.assign(document.createElement('button'),{type:'button',textContent:c.dur>KEEP_MAX?'存建議的 30 秒':'壓縮後整支存'}); a.onclick=()=>choose30([c]);
+      const b2=Object.assign(document.createElement('button'),{type:'button',textContent:'自己選段落'}); b2.onclick=()=>openEditor(c); d.append(a,b2); row.append(d); }
+    else if(c.type==='video'&&c.stored&&!c.trimmed&&c.savedWhole){ const d=document.createElement('div'); d.className='tip auto'; d.textContent='整支影片已存到手機（'+mb(c)+' MB）。想只留幾秒，按「選段落」勾「只存這一段」。'; row.append(d); }
+    const tp=tipFor(c); if(tp){ const d=document.createElement('div'); d.className='tip adv'; const sp=document.createElement('span'); sp.innerHTML=tp.html; d.append(sp);
+      if(!tp.info){ const ok=Object.assign(document.createElement('button'),{type:'button',textContent:'套用'}); ok.onclick=()=>applyTip(c,tp); d.append(ok); }
+      const no=Object.assign(document.createElement('button'),{type:'button',textContent:tp.info?'知道了':'不用'}); no.onclick=()=>dismissTip(c); d.append(no); row.append(d); }
+    list.append(row); });
+  list.scrollTop=keepScroll;
+}
+
+/* ---------- refresh ---------- */
+function refresh(){
+  persistOrder(); buildSlots(); renderSongs(); const g=S.grid, a=S.audio;
+  $('songStats').hidden=!g; $('gridCtl').hidden=!g; $('gridHelp').hidden=!g; $('gridMan').hidden=!g;
+  if(g){ const p=60/g.bpm; let bars=0; g.segs.forEach(s=>bars+=Math.round((s.end-s.t0)/p/4)); $('sBpm').textContent=g.bpm; $('sBars').textContent=bars; $('sNeed').textContent=S.need;
+    $('gridSrc').innerHTML = g.src==='preset' ? '<span class="pill ok">已內建這首歌的拍點：'+g.label+'</span>' : g.src==='saved' ? '<span class="pill ok">使用你上次調整過的拍點</span>' : (g.redone?'<span class="pill ok">重新抓好了：'+g.bpm+' BPM，可以按「試聽節拍」聽聽看</span>':'<span class="pill warn">自動偵測的拍子，可以按「試聽節拍」確認</span>'); }
+  const N=S.clips.length, used=new Set(S.slots.map(s=>s.clip)).size, bad=S.clips.filter(c=>c.bad).length;
+  let msg = N ? N+' 個片段' : (missingKeys().length?'':'還沒加入片段。可以分好幾次加，新的會接在最後面。');
+  if(N&&g){ if(S.need>N) msg+='，這首歌排滿需要 '+S.need+' 個，還差 '+(S.need-N)+' 個'+(S.fill==='loop'?'（會從頭重複）':'（影片會在 '+fmt(S.endT)+' 結束）'); else if(used<N) msg+='，用了前 '+used+' 個，後面 '+(N-used)+' 個沒排到'; else msg+='，剛好排滿'; }
+  const fresh=S.clips.filter(c=>c.isNew).length; if(fresh) msg+='。新加入 '+fresh+' 個，排在最後，標了「新」'; const gone=missingKeys(); if(gone.length){ const nm=gone.slice(0,6).map(k=>keyLabel(k).name).join('、'); msg+=(N?'。':'')+'有 '+gone.length+' 個片段不在這裡，要重選：'+nm+(gone.length>6?' 等':''); }
+  if(bad) msg+='。有 '+bad+' 個檔案讀不了';
+  $('clipSummary').textContent=msg;
+  const tips=S.clips.map(tipFor).filter(t=>t&&!t.info), anal=S.clips.filter(c=>c.type==='video'&&!c.bad&&c.dur>=4&&!motOf(c)&&!c.motFail).length;
+  $('tipAll').hidden=tips.length<2; $('tipAll').textContent='套用全部長短建議（'+tips.length+'）';
+  const wait=S.clips.filter(waitsChoice); $('bigAll').hidden=wait.length<2; $('bigAll').textContent='這 '+wait.length+' 支大影片都存建議的 30 秒';
+  const ts=$('tipSummary'); const parts=[]; if(wait.length) parts.push('有 '+wait.length+' 支影片超過 30 MB，在清單裡選要怎麼存，選之前不會存。'); if(tips.length) parts.push('有 '+tips.length+' 個片段有長短建議，在清單裡標黃色。'); if(anal) parts.push('還在分析 '+anal+' 支影片哪裡最精彩，分析完預覽會自動換成那幾秒。');
+  ts.hidden=!parts.length; ts.textContent=parts.join('');
+  document.querySelectorAll('[data-den]').forEach(b=>b.classList.toggle('on',b.dataset.den===String(S.density)));
+  document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',b.dataset.fill===S.fill));
+  document.querySelectorAll('[data-pmax]').forEach(b=>b.classList.toggle('on',+b.dataset.pmax===(S.pmax||0)));
+  const ready=!!(g&&S.slots.length); $('btnPlay').disabled=!ready; $('seek').disabled=!ready; $('btnExport').disabled=!ready||exporting;
+  if(Sm.url&&smSig(Sm.a,Sm.b)!==Sm.sig) smDrop(); pcKick();
+  $('seek').max=S.endT||1; renderList(); drawStrip(); if(!playing) drawPreview($('player').currentTime||0); if(typeof dockCheck==='function') dockCheck();
+}
+document.querySelectorAll('[data-den]').forEach(b=>b.onclick=()=>{ S.density=b.dataset.den; store.set('density',S.density); refresh(); });
+document.querySelectorAll('[data-pmax]').forEach(b=>b.onclick=()=>{ S.pmax=+b.dataset.pmax; store.set('pmax',S.pmax); refresh(); });
+document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{ S.fill=b.dataset.fill; store.set('fill',S.fill); refresh(); });
+
+function cssv(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function drawStrip(playT){
+  const cv=$('strip'), x=cv.getContext('2d'), W=cv.width, H=cv.height; x.clearRect(0,0,W,H); const a=S.audio; if(!a) return; const d=a.dur;
+  const col={one:cssv('--down'),two:cssv('--beat'),bar:cssv('--sect'),free:cssv('--muted')};
+  if(S.grid&&S.grid.ft){ const ft=S.grid.ft; x.fillStyle=cssv('--line'); for(let px=0;px<W;px+=2){ const f=Math.floor(px/W*ft.F); let m=0; for(let k=0;k<8&&f+k<ft.F;k++) m=Math.max(m,ft.rms[f+k]); const h=Math.min(1,m*2.6)*(H*0.42); x.fillRect(px,H-h,2,h); } }
+  for(const s of S.slots){ const x0=s.t0/d*W, x1=s.t1/d*W; x.fillStyle=col[s.kind]; x.fillRect(x0,6,Math.max(1,x1-x0-1),H*0.5); }
+  if(playT!=null){ x.fillStyle=cssv('--ink'); x.fillRect(playT/d*W-1,0,3,H); }
+}
+$('strip').addEventListener('pointerdown',e=>{ if(!S.audio) return; const r=e.currentTarget.getBoundingClientRect(); seekTo((e.clientX-r.left)/r.width*S.audio.dur); });
+
+/* ---------- preview ---------- */
+const pv=$('pv'), pctx=pv.getContext('2d'); let playing=false, raf=0, curSlot=-2; const vpool=new Map(); let sndNode=null;
+function stopSnd(){ if(sndNode){ try{ sndNode.stop(); }catch(e){} sndNode=null; } }
+function playSnd(c,off,len){ stopSnd(); if(!c.snd||!c.pcm||len<=0.02) return; const rate=c.speed||1; const ctx=ac(); if(!c.abuf){ c.abuf=ctx.createBuffer(c.pcm.ch.length,Math.max(1,c.pcm.ch[0].length),c.pcm.sr); c.pcm.ch.forEach((d,i)=>c.abuf.copyToChannel(d,i)); } const n=ctx.createBufferSource(); n.buffer=c.abuf; n.playbackRate.value=rate; n.connect(ctx.destination); try{ n.start(0,Math.max(0,off),len*rate); sndNode=n; }catch(e){} }
+function vidFor(c){ let v=vpool.get(c.id); if(v){ vpool.delete(c.id); vpool.set(c.id,v); return v; } v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url; v.onerror=()=>{ if(recover(c)) scheduleRefresh(); }; v.load(); vpool.set(c.id,v);
+  while(vpool.size>4){ const k=vpool.keys().next().value, o=vpool.get(k); vpool.delete(k); o.pause(); o.removeAttribute('src'); o.load(); } return v; }
+function prep(i){ const s=S.slots[i]; if(!s) return; if(s.clip.type==='video'){ const v=vidFor(s.clip); if(v.readyState<2&&!v.primed){ v.primed=true; const pr=v.play(); pr&&pr.then(()=>{ const cs=S.slots[curSlot]; if(!(playing&&cs&&cs.clip===s.clip)) v.pause(); }).catch(()=>{}); } if(v.paused){ try{ v.currentTime=inPoint(s.clip,s.t1-s.t0); }catch(e){} } } else getPhoto(s.clip,640,10); }
+
+/* ---------- live preview: the phone plays real video players on the stage (no frame copying), the next clips wait ready ---------- */
+const SV={els:[],shown:null,cur:-1};
+function svInit(){ if(SV.els.length) return; for(let k=0;k<4;k++){ const e=document.createElement('video'); e.className='sv'; e.muted=true; e.playsInline=true; e.setAttribute('playsinline',''); e.setAttribute('muted',''); e.preload='auto'; $('stage').append(e); e.onerror=()=>{ const c=S.clips.find(x=>String(x.id)===e.dataset.cid); if(c&&e.dataset.url&&e.dataset.url===c.murl){ URL.revokeObjectURL(c.murl); c.murl=null; c.idb=false; } if(c&&recover(c)) scheduleRefresh(); e.dataset.cid=''; e.dataset.url=''; e.removeAttribute('src'); try{ e.load(); }catch(err){} }; e.addEventListener('error',()=>diag('video-error',null,{el:vstate(e)})); e.addEventListener('stalled',()=>{ if(playing&&SV.shown===e) diag('video-stalled',null,{el:vstate(e)}); }); SV.els.push(e); } }
+function svNextVids(i,n){ const out=[]; for(let j=i;j<S.slots.length&&out.length<n;j++) if(S.slots[j].clip.type==='video'&&!S.slots[j].clip.bad) out.push(j); return out; }
+function svKeep(i){ const ids=new Set(); for(const j of svNextVids(i,4)) ids.add(String(S.slots[j].clip.id)); return ids; }
+function svFor(c,i){ svInit(); const u=playUrl(c); let e=SV.els.find(x=>x.dataset.cid===String(c.id)&&x.dataset.url===u); if(e) return e; const keep=svKeep(Math.max(0,Math.min(i,curSlot>=0?curSlot:i))); e=SV.els.find(x=>!x.dataset.cid)||SV.els.filter(x=>!keep.has(x.dataset.cid)&&x!==SV.shown).sort((a,b)=>(+a.dataset.used||0)-(+b.dataset.used||0))[0]||SV.els.find(x=>x!==SV.shown)||SV.els[0];
+  e.pause(); e.dataset.cid=String(c.id); e.dataset.url=u; e.dataset.used=String(performance.now()); e.primed=''; e.src=u; e.load(); return e; }
+function svTf(c,e){ const t=c.tf, z=(t&&t.z)||(e&&e.videoWidth?defZ(e.videoWidth,e.videoHeight,9,16):1); return 'translate('+(((t&&t.ox)||0)*100)+'%,'+(((t&&t.oy)||0)*100)+'%) scale('+z+')'; }
+function svShow(e){ if(SV.shown===e) return; for(const x of SV.els) x.classList.toggle('on',x===e); SV.shown=e; }
+function svSeek(e,t){ if(e.readyState>=1){ if(Math.abs(e.currentTime-t)>0.04){ try{ e.currentTime=t; }catch(err){} } } else e.addEventListener('loadedmetadata',()=>{ if(e!==SV.shown||!playing){ try{ e.currentTime=t; }catch(err){} } },{once:true}); }
+function svPrime(e,t){ if(e.primed) return; e.primed='1'; const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ if(!(playing&&SV.shown===e)){ e.pause(); svSeek(e,t); } }).catch(()=>{ e.primed=''; }); }
+function svPrep(j){ const s=S.slots[j]; if(!s) return; const c=s.clip; if(c.type!=='video'){ getPhoto(c,640,10); return; } if(c.bad) return; if(WK&&!c.murl) memUrl(c); const e=svFor(c,j); if(e===SV.shown) return; const t0=inPoint(c,s.t1-s.t0); e.style.transform=svTf(c,e); try{ e.playbackRate=c.speed||1; }catch(err){} svSeek(e,t0); svPrime(e,t0); }
+function svStop(){ for(const x of SV.els) x.pause(); }
+
+/* ---------- diagnostics: what went wrong on this device is shown here and kept in the cloud so it can be checked ---------- */
+const DG={log:[],sid:Date.now().toString(36),t:0};
+function vstate(e){ if(!e) return null; return {cid:e.dataset&&e.dataset.cid||'',src:(e.currentSrc||e.src||'').slice(0,5),rs:e.readyState,ns:e.networkState,err:e.error&&e.error.code||0,paused:e.paused,muted:e.muted,ct:+(e.currentTime||0).toFixed(2),on:!!(e.classList&&e.classList.contains('on'))}; }
+function diag(what,err,extra){ const pl=$('player'); const r={at:new Date().toISOString(),what,name:err&&err.name||'',msg:String(err&&err.message||err||'').slice(0,200),song:pl?{src:(pl.currentSrc||pl.src||'').slice(0,5),rs:pl.readyState,ns:pl.networkState,err:pl.error&&pl.error.code||0}:null,vids:SV.els.map(vstate),...(extra||{})};
+  DG.log.push(r); if(DG.log.length>60) DG.log.shift(); $('diagCopy').hidden=false;
+  if(Cloud.ok){ clearTimeout(DG.t); DG.t=setTimeout(()=>{ Cloud.db.doc('kddiag/'+DG.sid).set({ua:navigator.userAgent,log:DG.log}).catch(()=>{}); },800); } }
+function pvMsg(t){ const el=$('pvMsg'); el.hidden=!t; el.textContent=t||''; }
+$('diagCopy').onclick=()=>{ const txt=JSON.stringify({ua:navigator.userAgent,log:DG.log},null,1); try{ navigator.clipboard.writeText(txt).then(()=>{ $('diagCopy').textContent='已複製'; },()=>{ pvMsg(txt.slice(0,1500)); }); }catch(e){ pvMsg(txt.slice(0,1500)); } };
+addEventListener('error',e=>diag('script',e.error||e.message)); addEventListener('unhandledrejection',e=>diag('promise',e.reason));
+/* iPhone only lets a video play from code after a tap has played it once: every stage player is unlocked inside the tap */
+function unlockAll(){ svInit(); const any=S.clips.find(c=>c.type==='video'&&!c.bad&&c.url); for(const e of SV.els.concat([pvVid])){ if(e.unlocked) continue; if(!e.getAttribute('src')){ if(!any||e===pvVid) continue; e.src=any.url; e.dataset.url=any.url; e.dataset.cid=String(any.id); }
+    const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ e.unlocked=1; if(!(playing&&SV.shown===e)&&e!==pvVid) e.pause(); }).catch(err=>{ if(err&&err.name==='NotAllowedError') diag('unlock',err,{el:vstate(e)}); }); else e.unlocked=1; } }
+$('player').addEventListener('error',()=>{ const pl=$('player'), a=S.audio; diag('song-error'); if(a&&a.asset&&!a.noLocal&&(pl.currentSrc||pl.src||'').startsWith('blob:')){ a.noLocal=true; a.burl=null; pl.src=a.url; stopPlay(); pvMsg('音樂這次改從手機讀，請再按一次播放。'); } else if(a&&!a.asset&&(pl.currentSrc||pl.src||'').startsWith('blob:')){ stopPlay(); pvMsg('「'+a.label+'」在這台裝置播不了，請重新加入一次這首歌的音檔。'); } });
+document.addEventListener('pointerdown',()=>{ if(S.clips.length) unlockAll(); },{capture:true,passive:true});
+function drawPreview(t){
+  const W=pv.width, H=pv.height, i=slotAt(t); markNow(i); if(i<0){ svShow(null); label(pctx,W,H,S.slots.length?'':'選好音樂和片段後這裡會出現預覽'); return; }
+  const s=S.slots[i], c=s.clip, len=s.t1-s.t0;
+  if(i!==curSlot){ if(curSlot>=0){ const pc=S.slots[curSlot]&&S.slots[curSlot].clip; if(pc&&pc.type==='video'&&pc!==c){ const pvv=vpool.get(pc.id); pvv&&pvv.pause(); } }
+    curSlot=i; if(playing) playSnd(c,inPoint(c,len)+(t-s.t0)*(c.speed||1),s.t1-t);
+    if(c.type==='video'&&!c.bad){ const e=svFor(c,i), want=inPoint(c,len)+(t-s.t0)*(c.speed||1); e.style.transform=svTf(c,e); try{ e.playbackRate=c.speed||1; }catch(err){} if(e.readyState>=1&&Math.abs(e.currentTime-want)>0.12){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<1) svSeek(e,want); if(playing){ e.play().catch(()=>{}); } else svPrime(e,want); svShow(e); pctx.fillStyle='#000'; pctx.fillRect(0,0,W,H); for(const x of SV.els) if(x!==e) x.pause(); }
+    for(const j of svNextVids(i+1,3)) svPrep(j); if(S.slots[i+1]&&S.slots[i+1].clip.type==='photo') getPhoto(S.slots[i+1].clip,640,10);
+    document.querySelectorAll('.clip.cur').forEach(e=>e.classList.remove('cur')); const row=document.querySelector('[data-id="'+c.id+'"]'); row&&row.classList.add('cur'); }
+  if(c.bad){ svShow(null); label(pctx,W,H,'讀不了：'+c.name); return; }
+  if(c.type==='video'){ const e=svFor(c,i), want=inPoint(c,len)+(t-s.t0)*(c.speed||1); svShow(e); const tf=svTf(c,e); if(e.style.transform!==tf) e.style.transform=tf;
+    if(playing&&!BUF.on){ if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.3){ try{ e.currentTime=want; }catch(err){} } if(e.paused) e.play().catch(()=>{}); }
+    else { if(!e.paused) e.pause(); if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.04){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<2) svPrime(e,want); }
+    return; }
+  else { svShow(null); const k=c.id+':640'; const ph=photoCache.get(k); if(ph) drawFit(pctx,ph.bmp,ph.w,ph.h,W,H,c.tf); else getPhoto(c,640,10).then(()=>{ if(!playing) drawPreview($('player').currentTime); }); }
+}
+const Sm={a:0,b:0,url:null,sig:'',cur:-1,tryAt:-9};   // an assembled stretch of pre-rendered slots, played as a real video in step with the music
+const pvVid=$('pvVid');
+function smSig(a,b){ return S.slots.filter(x=>x.t1>a+1e-6&&x.t0<b-1e-6).map(x=>slotKey(x)+'@'+x.t0.toFixed(3)+'-'+x.t1.toFixed(3)+(slotFull(x)?'F':'s')).join(';'); }
+function smOn(t){ return !!Sm.url&&t>=Sm.a-0.01&&t<Sm.b-0.03&&pvVid.readyState>=2; }
+function smDrop(){ if(Sm.url){ URL.revokeObjectURL(Sm.url); Sm.url=null; pvVid.pause(); pvVid.removeAttribute('src'); pvVid.load(); } pvVid.hidden=true; }
+function smShow(t){ const on=smOn(t); if(pvVid.hidden===on) pvVid.hidden=!on; return on; }
+/* ---------- background pre-render: every slot is encoded once at preview size and cached by its content, so moving clips around re-uses it ---------- */
+const PW=360, PH=640, PC={map:new Map(),enc:null,desc:null,cur:null,ts:0,on:store.get('smoothOn',false),running:false,err:null,renders:0,ev:null,evClip:null,cx:null,cv:null,dead:false};
+function slotFrames(sl){ return Math.max(1,Math.round(sl.t1*FPS)-Math.round(sl.t0*FPS)); }
+function slotKey(sl){ const c=sl.clip, len=sl.t1-sl.t0; return c.id+'|'+(c.type==='video'?inPoint(c,len).toFixed(3)+'|'+(c.speed||1)+'|'+(c.url||''):'p')+'|'+(c.tf?JSON.stringify(c.tf):''); }
+function slotReady(sl){ const e=PC.map.get(slotKey(sl)); if(!e) return null; if(sl.clip.type==='video'&&!e.still&&e.n<slotFrames(sl)-1) return null; return e; }
+function slotFull(sl){ const e=slotReady(sl); return !!e&&(sl.clip.type!=='video'||!e.still); }
+function pcIdle(){ return PC.on&&!PC.dead&&!MotS.busy&&!playing&&!exporting&&$('ed').hidden&&!thumbBusy&&!clicking&&document.visibilityState!=='hidden'&&S.slots.length>0; }
+async function pcEncoder(){ if(PC.enc&&PC.enc.state==='configured') return true; if(!('VideoEncoder' in window)||!window.Mp4Muxer){ PC.dead=true; return false; } const cfg=await pickVideoCfg(PW,PH,1.6e6); if(!cfg){ PC.dead=true; return false; }
+  PC.enc=new VideoEncoder({output:(ch,m)=>{ const d=new Uint8Array(ch.byteLength); ch.copyTo(d);
+      if(m&&m.decoderConfig&&m.decoderConfig.description){ const src=m.decoderConfig.description, u=new Uint8Array(src.buffer?src.buffer.slice(src.byteOffset,src.byteOffset+src.byteLength):src.slice(0)); const old=PC.desc&&PC.desc.description; const same=old&&old.length===u.length&&old.every((v,i)=>v===u[i]); if(old&&!same){ PC.map.clear(); smDrop(); } PC.desc={codec:m.decoderConfig.codec,codedWidth:PW,codedHeight:PH,description:u}; }
+      if(PC.cur) PC.cur.push({d,key:ch.type==='key'}); }, error:e=>{ PC.err=e; }});
+  PC.enc.configure(cfg); PC.cv=document.createElement('canvas'); PC.cv.width=PW; PC.cv.height=PH; PC.cx=PC.cv.getContext('2d',{alpha:false}); PC.ev=document.createElement('video'); PC.ev.muted=true; PC.ev.playsInline=true; PC.ev.preload='auto'; return true; }
+async function pcRender(sl,still){ const c=sl.clip, len=sl.t1-sl.t0, key=slotKey(sl), n=(c.type==='video'&&!still)?slotFrames(sl):1, x=PC.cx; let stop=false; PC.cur=[];
+  for(let j=0;j<n;j++){ if(!pcIdle()||PC.err){ stop=true; break; }
+    if(c.bad) label(x,PW,PH,''); else if(c.type==='video'){ if(PC.evClip!==c.url){ PC.evClip=c.url; PC.ev.src=c.url; await new Promise(res=>{ PC.ev.onloadeddata=res; PC.ev.onerror=res; setTimeout(res,6000); }); }
+      await seekVideo(PC.ev,Math.min(Math.max(0,(c.dur||PC.ev.duration||0)-0.05),inPoint(c,len)+(j+0.5)/FPS*(c.speed||1)),true); if(PC.ev.videoWidth) drawFit(x,PC.ev,PC.ev.videoWidth,PC.ev.videoHeight,PW,PH,c.tf); else label(x,PW,PH,''); }
+    else { const ph=await getPhoto(c,640,10); if(ph) drawFit(x,ph.bmp,ph.w,ph.h,PW,PH,c.tf); else if(!c.bad){ stop=true; break; } else label(x,PW,PH,''); }
+    PC.ts+=Math.round(1e6/FPS); const fr=new VideoFrame(PC.cv,{timestamp:PC.ts,duration:Math.round(1e6/FPS)}); PC.enc.encode(fr,{keyFrame:j===0}); fr.close(); while(PC.enc.encodeQueueSize>4) await new Promise(r=>setTimeout(r,4)); if(j%6===5) await new Promise(r=>setTimeout(r,0)); }
+  try{ await PC.enc.flush(); }catch(e){ PC.err=e; } const chunks=PC.cur; PC.cur=null; if(PC.err){ try{ PC.enc.close(); }catch(e){} PC.enc=null; PC.err=null; return false; }
+  if(stop||!chunks.length||!chunks[0].key) return false; PC.map.set(key,{chunks,n:chunks.length,still:c.type==='video'&&!!still}); PC.renders++; return true; }
+function pcAssemble(i0,maxSec){ if(!PC.desc) return null; const sl0=S.slots[i0]; if(!sl0||!slotReady(sl0)) return null; const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:PW,height:PH,frameRate:FPS},fastStart:'in-memory',firstTimestampBehavior:'offset'}), fd=1e6/FPS; let ts=0, first=true, i=i0;
+  for(;i<S.slots.length;i++){ const sl=S.slots[i], e=slotReady(sl); if(!e||ts/1e6>=maxSec) break; const need=slotFrames(sl);
+    if(sl.clip.type!=='video'||e.still){ mux.addVideoChunkRaw(e.chunks[0].d,'key',Math.round(ts),Math.round(need*fd),first?{decoderConfig:PC.desc}:undefined); first=false; ts+=need*fd; continue; }
+    const k=Math.min(e.n,need); for(let j=0;j<k;j++){ const d=(j===k-1)?(need-(k-1))*fd:fd; mux.addVideoChunkRaw(e.chunks[j].d,j===0?'key':'delta',Math.round(ts),Math.round(d),first?{decoderConfig:PC.desc}:undefined); first=false; ts+=d; } }
+  if(i===i0) return null; mux.finalize(); const a=Math.round(sl0.t0*FPS)/FPS; return {url:URL.createObjectURL(new Blob([mux.target.buffer],{type:'video/mp4'})),a,b:a+ts/1e6,i1:i}; }
+function smTry(t){ if(!PC.on||PC.dead) return false; const i0=slotAt(t); if(i0<0) return false; if(performance.now()-Sm.tryAt<1000) return false; Sm.tryAt=performance.now(); let ok=0, j=i0; for(;j<S.slots.length&&slotReady(S.slots[j]);j++) ok=S.slots[j].t1; if(j===i0||(ok-t<3&&j<S.slots.length)) return false; const r=pcAssemble(i0,120); if(!r) return false;
+  smDrop(); Sm.url=r.url; Sm.a=r.a; Sm.b=r.b; Sm.sig=smSig(r.a,r.b); Sm.cur=-1; pvVid.src=r.url; try{ pvVid.currentTime=Math.max(0,t-r.a); }catch(e){} return true; }
+function pcStatus(){ const el=$('smoothMsg'); if(!el) return; if(PC.dead){ el.textContent='這個瀏覽器不能準備流暢預覽，預覽只能即時播放，影片多的地方會卡。'; return; } if(!PC.on){ el.textContent='現在是即時預覽：按播放就直接播，改了長短或換歌也馬上照新的播。切換點偶爾慢一點點的話，以輸出的成品為準。'; return; }
+  const n=S.slots.length; if(!n){ el.textContent='加好片段後會在背景把預覽先算好，播放時就會跟成品一樣順。'; return; } let ok=0, full=0, vids=0, vfull=0; for(const sl of S.slots){ if(slotReady(sl)) ok++; if(sl.clip.type==='video'){ vids++; if(slotFull(sl)) vfull++; } }
+  el.textContent=ok<n?'流暢預覽準備中：'+Math.round(ok/n*100)+'%（從目前位置往後優先）。還沒準備到的地方會先用即時預覽，可能會卡。':vfull<vids?'可以順順地播了，切換點都是準的。影片暫時先顯示成靜止畫面，動態正在補上：'+Math.round(vfull/Math.max(1,vids)*100)+'%。':'流暢預覽已全部準備好，播放會跟成品一樣順。'; }
+async function pcLoop(){ if(PC.running) return; PC.running=true; let lastStat=0;
+  for(;;){ if(!pcIdle()){ await new Promise(r=>setTimeout(r,500)); if(!PC.on||PC.dead||!S.slots.length){ break; } continue; }
+    const start=Math.max(0,slotAt($('player').currentTime||0)), n=S.slots.length; let pick=-1, still=true; for(let k=0;k<n;k++){ const i=(start+k)%n; if(!slotReady(S.slots[i])){ pick=i; break; } }
+    if(pick<0){ still=false; for(let k=0;k<n;k++){ const i=(start+k)%n; if(!slotFull(S.slots[i])){ pick=i; break; } } }
+    if(pick<0){ if(PC.map.size>n*3+50){ const keep=new Set(S.slots.map(slotKey)); for(const k of [...PC.map.keys()]) if(!keep.has(k)) PC.map.delete(k); } pcStatus(); break; }
+    if(!(await pcEncoder())) break; const sl=S.slots[pick]; const done=await pcRender(sl,still); if(done&&!still&&Sm.url&&!playing&&sl.t1>Sm.a&&sl.t0<Sm.b) smDrop(); if(!done) await new Promise(r=>setTimeout(r,250)); else await new Promise(r=>setTimeout(r,0));
+    if(performance.now()-lastStat>700){ lastStat=performance.now(); pcStatus(); } }
+  PC.running=false; pcStatus(); }
+function pcKick(){ pcStatus(); if(PC.on&&!PC.dead&&S.slots.length) pcLoop(); }
+$('autoSmooth').checked=PC.on; $('autoSmooth').onchange=e=>{ PC.on=e.target.checked; store.set('smoothOn',PC.on); if(!PC.on) smDrop(); pcKick(); };
+const BUF={on:false};
+function stageMsg(t){ const el=$('stMsg'); if(!el) return; el.hidden=!t; el.textContent=t||''; }
+function bufStart(e){ BUF.on=true; BUF.e=e; BUF.since=performance.now(); BUF.n=(BUF.n||0)+1; $('player').pause(); stopSnd(); e.pause(); stageMsg('影片載入中…'); if(BUF.n===1||BUF.n%10===0) diag('buffer',null,{el:vstate(e),n:BUF.n}); }
+function bufEnd(){ const e=BUF.e; BUF.on=false; BUF.e=null; BUF.ce=null; stageMsg(''); if(playing){ const pl=$('player'); curSlot=-2; pl.play().catch(()=>{}); if(e) e.play().catch(()=>{}); } }
+function bufTick(t){ const i=slotAt(t), s=i>=0?S.slots[i]:null, e=(s&&s.clip.type==='video'&&!s.clip.bad&&SV.shown&&SV.shown.dataset.cid===String(s.clip.id))?SV.shown:null, now=performance.now();
+  if(BUF.on){ if(!e||BUF.e!==e){ bufEnd(); return; } const ready=!e.seeking&&(e.readyState>=3||(e.readyState>=2&&now-BUF.since>1500)); if(ready||now-BUF.since>12000) bufEnd(); return; }
+  if(!e){ BUF.ce=null; return; } if(BUF.ce!==e){ BUF.ce=e; BUF.ct=e.currentTime; BUF.at=now; return; }
+  if(Math.abs(e.currentTime-BUF.ct)>0.001){ BUF.ct=e.currentTime; BUF.at=now; return; }
+  if(now-BUF.at>400&&t-s.t0>0.15&&(e.readyState<3||e.seeking)) bufStart(e); }
+function tick(){ const pl=$('player'), t=pl.currentTime; if(t>=S.endT-0.02||pl.ended){ stopPlay(); return; }
+  if(BUF.on){ drawPreview(t); bufTick(t); raf=requestAnimationFrame(tick); return; }
+  if(smShow(t)){ const want=t-Sm.a; if(pvVid.paused) pvVid.play().catch(()=>{}); if(Math.abs(pvVid.currentTime-want)>0.12){ try{ pvVid.currentTime=want; }catch(e){} } if(curSlot!==-3){ vpool.forEach(v=>v.pause()); svStop(); svShow(null); curSlot=-3; } const i=slotAt(t); if(i>=0&&i!==Sm.cur){ Sm.cur=i; const c=S.slots[i].clip; playSnd(c,inPoint(c,S.slots[i].t1-S.slots[i].t0)+(t-S.slots[i].t0)*(c.speed||1),S.slots[i].t1-t); } }
+  else { if(!pvVid.paused) pvVid.pause(); if(curSlot===-3) curSlot=-2; Sm.cur=-1; drawPreview(t); bufTick(t); if(!(Sm.url&&t>=Sm.a&&t<Sm.b)) smTry(t); }
+  $('seek').value=t; $('pvTime').textContent=fmt(t); drawStrip(t); clickTick(t); raf=requestAnimationFrame(tick); }
+function startPlay(){ if(!S.slots.length) return; pvMsg(''); try{ ac().resume(); }catch(e){} { const i=Math.max(0,slotAt($('player').currentTime||0)); curSlot=i; for(const j of svNextVids(i,4)) svFor(S.slots[j].clip,j); const sl=S.slots[i]; if(sl&&sl.clip.type==='video'&&!sl.clip.bad){ const e=svFor(sl.clip,i); e.play().then(()=>{ e.unlocked=1; }).catch(err=>diag('first-clip',err,{el:vstate(e)})); } unlockAll(); } const pl=$('player'); if(pl.currentTime>=S.endT-0.1) pl.currentTime=0; if(!(Sm.url&&pl.currentTime>=Sm.a&&pl.currentTime<Sm.b-0.5)){ Sm.tryAt=-9; smTry(pl.currentTime); } playing=true; curSlot=-2; $('btnPlay').textContent='暫停'; pl.play().then(()=>{ raf=requestAnimationFrame(tick); }).catch(err=>{ diag('song-play',err); stopPlay(); const a=S.audio; if(a&&(pl.currentSrc||pl.src||'').startsWith('blob:')&&a.asset){ a.burl=null; a.noLocal=true; pl.src=a.url; pvMsg('音樂這次改從手機讀，請再按一次播放。'); } else pvMsg(err&&err.name==='NotAllowedError'?'iPhone 擋住了播放，請再按一次播放。':'音樂播不了（'+(err&&err.name||'未知')+'），可以按「複製錯誤資訊」貼給我。'); }); }
+function stopPlay(){ const was=playing; if(BUF.on){ BUF.on=false; BUF.e=null; stageMsg(''); } BUF.ce=null; stopSnd(); playing=false; if(typeof pvVid!=='undefined'){ pvVid.pause(); Sm.cur=-1; if(was) setTimeout(pcKick,300); } cancelAnimationFrame(raf); $('player').pause(); vpool.forEach(v=>v.pause()); svStop(); $('btnPlay').textContent='播放'; clicking=false; $('btnClick').classList.remove('on'); $('btnClick').textContent='試聽節拍'; }
+function seekTo(t){ const pl=$('player'); t=Math.max(0,Math.min(t,(S.endT||S.audio&&S.audio.dur||0)-0.05)); try{ pl.currentTime=t; }catch(e){} curSlot=-2; nextClick=-1; $('seek').value=t; $('pvTime').textContent=fmt(t); drawStrip(t); if(smShow(t)){ try{ pvVid.currentTime=t-Sm.a; }catch(e){} } else drawPreview(t); }
+$('btnPlay').onclick=()=>playing?stopPlay():startPlay();
+$('seek').oninput=e=>seekTo(+e.target.value);
+
+/* ---------- click track ---------- */
+let clicking=false, nextClick=-1;
+function clickTick(t){ if(!clicking||!S.grid) return; const g=S.grid, p=60/g.bpm, ctx=ac();
+  for(const sg of g.segs){ if(t<sg.t0-0.2||t>sg.end) continue; let i=Math.max(0,Math.ceil((t-sg.t0)/p)); const bt=sg.t0+i*p; if(bt-t<0.12&&bt>nextClick+0.05&&bt<sg.end){ nextClick=bt;
+      const o=ctx.createOscillator(), gn=ctx.createGain(), when=ctx.currentTime+Math.max(0,bt-t); o.frequency.value=i%4===0?1760:880; gn.gain.setValueAtTime(i%4===0?0.5:0.28,when); gn.gain.exponentialRampToValueAtTime(0.001,when+0.05); o.connect(gn).connect(ctx.destination); o.start(when); o.stop(when+0.06); } } }
+$('btnClick').onclick=()=>{ if(clicking){ stopPlay(); return; } ac().resume&&ac().resume(); if(!S.slots.length){ // allow click test before clips are added
+    const pl=$('player'); clicking=true; nextClick=-1; $('btnClick').classList.add('on'); $('btnClick').textContent='停止'; pl.play().then(()=>{ const loop=()=>{ if(!clicking) return; clickTick(pl.currentTime); drawStrip(pl.currentTime); if(pl.ended){ stopPlay(); return; } requestAnimationFrame(loop); }; loop(); }).catch(()=>stopPlay()); return; }
+  clicking=true; nextClick=-1; $('btnClick').classList.add('on'); $('btnClick').textContent='停止'; if(!playing) startPlay(); };
+
+/* ---------- export ---------- */
+let exporting=false, cancelled=false, outBlob=null, outUrl=null;
+async function pickVideoCfg(W,H,br){ const cands=W*H>921600?['avc1.640028','avc1.4d0028','avc1.420028']:['avc1.64001f','avc1.4d001f','avc1.42001f'];
+  for(const codec of cands){ const cfg={codec,width:W,height:H,bitrate:br,framerate:FPS,avc:{format:'avc'}}; try{ const r=await VideoEncoder.isConfigSupported(cfg); if(r.supported) return cfg; }catch(e){} } return null; }
+let MB=null; async function copyPlan(file){ try{ if(!MB) MB=await import('./mediabunny.min.mjs'); const input=new MB.Input({source:new MB.BlobSource(file),formats:MB.ALL_FORMATS}), tr=await input.getPrimaryAudioTrack(); if(!tr||tr.codec!=='aac') return null; const cfg=await tr.getDecoderConfig(); if(!cfg||!cfg.description) return null; return {mb:MB,tr,cfg}; }catch(e){ return null; } }
+async function pickAudioCfg(sr,ch){ if(!('AudioEncoder' in window)) return null;
+  for(const [codec,name,rate] of [['mp4a.40.2','aac',sr],['opus','opus',48000]]){ const cfg={codec,sampleRate:rate,numberOfChannels:ch,bitrate:192000}; try{ const r=await AudioEncoder.isConfigSupported(cfg); if(r.supported) return {cfg,name}; }catch(e){} } return null; }
+function seekVideo(v,t,fast){ // resolve only once the frame for time t is really on the element (a bare 'seeked' can arrive before the picture changes)
+  return new Promise(res=>{ if(Math.abs(v.currentTime-t)<0.002&&v.readyState>=2) return res(); let done=false, seeked=false, painted=!v.requestVideoFrameCallback; const fin=()=>{ if(done) return; done=true; v.removeEventListener('seeked',onS); res(); };
+    const onS=()=>{ seeked=true; if(painted) fin(); else setTimeout(fin,fast?22:70); }; v.addEventListener('seeked',onS); if(v.requestVideoFrameCallback) v.requestVideoFrameCallback(()=>{ painted=true; if(seeked) fin(); }); setTimeout(fin,4000); try{ v.currentTime=t; }catch(e){ fin(); } }); }
+async function runExport(){
+  if(exporting) return; const msg=$('outMsg');
+  if(!('VideoEncoder' in window)||!window.Mp4Muxer){ msg.innerHTML='<span class="err">這個瀏覽器不支援直接輸出影片。請把系統和 Claude app 更新到最新版再試，或改用電腦的 Chrome／Safari 開這個頁面。</span>'; return; }
+  stopPlay(); exporting=true; cancelled=false; $('btnExport').disabled=true; $('btnCancel').hidden=false; $('prog').hidden=false; $('prog').value=0; $('btnSave').hidden=true; $('result').style.display='none';
+  try{
+    const H=+$('res').value, W=H===1080?1080:720, HH=H===1080?1920:1280, endT=S.endT, total=Math.round(endT*FPS);
+    const vcfg=await pickVideoCfg(W,HH,H===1080?9e6:5e6); if(!vcfg) throw new Error('這台裝置不能編碼這個解析度，請改選 720。');
+    msg.textContent='準備音樂…'; const songFile=await fileOf(S.audio), needMix=S.slots.some(sl=>sl.clip.snd&&sl.clip.pcm&&sl.t0<endT);
+    // copy: put the song's own AAC packets straight into the file (no audio encoder needed; plays everywhere). encode: needed to mix clip sound in.
+    let cp=window.__kdNoCopy?null:await copyPlan(songFile), buf=null, acfg=null, amode='none', mixLost=false;
+    if(cp&&!needMix) amode='copy';
+    else { try{ buf=await decodeFile(songFile); acfg=await pickAudioCfg(buf.sampleRate,Math.min(2,buf.numberOfChannels)); }catch(e){ acfg=null; }
+      if(acfg&&(acfg.name==='aac'||!cp)) amode='encode'; else if(cp){ amode='copy'; mixLost=needMix; acfg=null; buf=null; } }
+    if(amode==='encode'&&acfg.cfg.sampleRate!==buf.sampleRate){ const oc=new OfflineAudioContext(acfg.cfg.numberOfChannels,Math.ceil(buf.duration*acfg.cfg.sampleRate),acfg.cfg.sampleRate); const src=oc.createBufferSource(); src.buffer=buf; src.connect(oc.destination); src.start(); buf=await oc.startRendering(); }
+    const aopt=amode==='copy'?{codec:'aac',numberOfChannels:cp.cfg.numberOfChannels,sampleRate:cp.cfg.sampleRate}:amode==='encode'?{codec:acfg.name,numberOfChannels:acfg.cfg.numberOfChannels,sampleRate:acfg.cfg.sampleRate}:undefined;
+    const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(), video:{codec:'avc',width:W,height:HH,frameRate:FPS}, audio:aopt, fastStart:'in-memory', firstTimestampBehavior:'offset'});
+    let encErr=null; const venc=new VideoEncoder({output:(ch,meta)=>mux.addVideoChunk(ch,meta), error:e=>encErr=e}); venc.configure(vcfg);
+    const cv=document.createElement('canvas'); cv.width=W; cv.height=HH; const ctx=cv.getContext('2d',{alpha:false}); const ev=document.createElement('video'); ev.muted=true; ev.playsInline=true; ev.preload='auto'; let evClip=null;
+    const t0=performance.now(); let si=0;
+    for(let n=0;n<total;n++){
+      if(cancelled) throw new Error('已取消'); if(encErr) throw encErr;
+      const t=n/FPS; while(si<S.slots.length-1&&S.slots[si].t1<=t+1e-6) si++; const s=S.slots[si], c=s.clip, len=s.t1-s.t0;
+      if(c.bad){ label(ctx,W,HH,''); }
+      else if(c.type==='video'){ if(evClip!==c){ evClip=c; ev.src=c.url; await new Promise(res=>{ ev.onloadeddata=res; ev.onerror=res; setTimeout(res,6000); }); }
+        const want=Math.min(Math.max(0,(c.dur||ev.duration||0)-0.05), inPoint(c,len)+(t-s.t0+0.5/FPS)*(c.speed||1)); await seekVideo(ev,want); if(ev.videoWidth) drawFit(ctx,ev,ev.videoWidth,ev.videoHeight,W,HH,c.tf); }
+      else { const ph=await getPhoto(c,HH,3); if(ph) drawFit(ctx,ph.bmp,ph.w,ph.h,W,HH,c.tf); else label(ctx,W,HH,''); }
+      const fr=new VideoFrame(cv,{timestamp:Math.round(n*1e6/FPS),duration:Math.round(1e6/FPS)}); venc.encode(fr,{keyFrame:n%60===0}); fr.close();
+      while(venc.encodeQueueSize>6) await new Promise(r=>setTimeout(r,4));
+      if(n%15===0){ $('prog').value=n/total*0.95; const el=(performance.now()-t0)/1000, left=el/(n+1)*(total-n); msg.textContent='輸出中 '+Math.round(n/total*100)+'%，大約還要 '+(left>90?Math.round(left/60)+' 分鐘':Math.round(left)+' 秒'); await new Promise(r=>setTimeout(r,0)); }
+    }
+    await venc.flush(); venc.close();
+    if(amode==='copy'){ msg.textContent='放入音樂…'; const sink=new cp.mb.EncodedPacketSink(cp.tr); let first=true, n=0;
+      for await(const pk of sink.packets()){ if(pk.timestamp<0) continue; if(pk.timestamp>=endT) break; mux.addAudioChunkRaw(pk.data,'key',Math.round(pk.timestamp*1e6),Math.round(pk.duration*1e6),first?{decoderConfig:cp.cfg}:undefined); first=false; if(++n%400===0) await new Promise(r=>setTimeout(r,0)); } }
+    if(amode==='encode'){ const sr=buf.sampleRate, ch=acfg.cfg.numberOfChannels, nS=Math.min(buf.length,Math.round(endT*sr)), fade=Math.round(0.6*sr), needFade=endT<S.audio.dur-0.3; const chans=[]; for(let c=0;c<ch;c++) chans.push(buf.getChannelData(Math.min(c,buf.numberOfChannels-1)));
+      for(const sl of S.slots){ const c=sl.clip; if(!c.snd||!c.pcm||sl.t0>=endT) continue; const p=c.pcm, len=Math.min(sl.t1,endT)-sl.t0, o0=Math.round(sl.t0*sr), m=Math.round(len*sr), src0=inPoint(c,sl.t1-sl.t0)*p.sr, step=p.sr/sr*(c.speed||1), fd=Math.min(Math.round(0.012*sr),m>>1);
+        for(let cc=0;cc<ch;cc++){ const d=chans[cc], sd=p.ch[Math.min(cc,p.ch.length-1)]; for(let i=0;i<m&&o0+i<nS;i++){ const q=src0+i*step, j=Math.floor(q); if(j+1>=sd.length) break; let v=sd[j]+(sd[j+1]-sd[j])*(q-j); if(i<fd) v*=i/fd; else if(i>m-fd) v*=(m-i)/fd; const y=d[o0+i]+v; d[o0+i]=y>1?1:y<-1?-1:y; } } }
+      let aErr=null; const aenc=new AudioEncoder({output:(cnk,meta)=>mux.addAudioChunk(cnk,meta), error:e=>aErr=e}); aenc.configure(acfg.cfg); const B=sr; // 1 s blocks
+      for(let o=0;o<nS;o+=B){ const m=Math.min(B,nS-o), data=new Float32Array(m*ch); for(let c=0;c<ch;c++){ const d=chans[c]; for(let i=0;i<m;i++){ let v=d[o+i]; if(needFade&&o+i>nS-fade) v*=(nS-o-i)/fade; data[c*m+i]=v; } }
+        const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:m,numberOfChannels:ch,timestamp:Math.round(o/sr*1e6),data}); aenc.encode(ad); ad.close(); if(aErr) throw aErr; while(aenc.encodeQueueSize>8) await new Promise(r=>setTimeout(r,4)); }
+      await aenc.flush(); aenc.close(); }
+    mux.finalize(); outBlob=new Blob([mux.target.buffer],{type:'video/mp4'}); if(outUrl) URL.revokeObjectURL(outUrl); outUrl=URL.createObjectURL(outBlob);
+    const rv=$('result'); rv.src=outUrl; rv.style.display='block'; $('prog').value=1; $('btnSave').hidden=false;
+    const how=amode==='copy'?'音樂：原檔直接放入':amode==='encode'?'音樂：重新編碼（'+acfg.name.toUpperCase()+'）':'沒有聲音：這台裝置不能處理這個音檔，請改用 m4a';
+    msg.textContent='完成，'+fmt(endT)+'、'+(outBlob.size/1048576).toFixed(0)+' MB。'+how+(mixLost?'。這台裝置沒辦法混入片段原聲，所以只有音樂':'')+'。按「儲存影片」存到裝置。';
+  }catch(err){ msg.innerHTML='<span class="err">輸出沒有完成：'+(err&&err.message||err)+'</span>'; }
+  exporting=false; $('btnCancel').hidden=true; $('prog').hidden=true; $('btnExport').disabled=!S.slots.length;
+}
+$('btnExport').onclick=runExport; $('btnCancel').onclick=()=>{ cancelled=true; };
+/* ---------- pack for the offline version: plain zip files, read-only ---------- */
+const CRCT=(()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c=c&1?0xEDB88320^(c>>>1):c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(u8){ let c=0xFFFFFFFF; for(let i=0;i<u8.length;i++) c=CRCT[(c^u8[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+async function makeZip(entries){ const enc=new TextEncoder(), parts=[], cen=[]; let off=0;
+  for(const e of entries){ const u8=new Uint8Array(await e.blob.arrayBuffer()), crc=crc32(u8), nm=enc.encode(e.name), sz=u8.length;
+    const h=new DataView(new ArrayBuffer(30)); h.setUint32(0,0x04034b50,true); h.setUint16(4,20,true); h.setUint16(6,0x0800,true); h.setUint16(8,0,true); h.setUint32(14,crc,true); h.setUint32(18,sz,true); h.setUint32(22,sz,true); h.setUint16(26,nm.length,true); h.setUint16(28,0,true);
+    parts.push(h.buffer,nm,e.blob);
+    const c=new DataView(new ArrayBuffer(46)); c.setUint32(0,0x02014b50,true); c.setUint16(4,20,true); c.setUint16(6,20,true); c.setUint16(8,0x0800,true); c.setUint32(16,crc,true); c.setUint32(20,sz,true); c.setUint32(24,sz,true); c.setUint16(28,nm.length,true); c.setUint32(42,off,true); cen.push(c.buffer,nm);
+    off+=30+nm.length+sz; }
+  const cs=cen.reduce((a,x)=>a+(x.byteLength||x.length),0), z=new DataView(new ArrayBuffer(22)); z.setUint32(0,0x06054b50,true); z.setUint16(8,entries.length,true); z.setUint16(10,entries.length,true); z.setUint32(12,cs,true); z.setUint32(16,off,true);
+  return new Blob([...parts,...cen,z.buffer],{type:'application/zip'}); }
+const PACK={plan:null,id:'',done:new Set()}; const PACK_MAX=(window.__rkPackMax||55)*1048576;
+async function packFiles(){ const files=[], seen=new Set(), songs=[], missing=[];
+  let clipDocs=[], songDocs=[]; try{ clipDocs=(await Cloud.db.collection('kdclips').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){} try{ songDocs=(await Cloud.db.collection('kdsongs').limit(500).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
+  for(const d of clipDocs) if(d.asset&&!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0}); }
+  for(const d of songDocs) if(d.asset&&!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0}); }
+  const recs=await cacheKeys('song:'); for(const r of recs){ const key=r.key.slice(5); if(songDocs.some(d=>d.key===key)) continue; let size=r.buf?r.buf.byteLength:(r.blob&&r.blob.size)||0; if(!size) continue; files.push({kind:'song',id:'s'+files.length,key,size,name:r.name,label:r.label,dur:r.dur,type:r.type||aType(r.blob,r.name)}); songs.push(key); }
+  for(const [k,v] of Object.entries(store.get('songs',{}))) if(!songs.includes(k)&&!songDocs.some(d=>d.key===k)) missing.push(v.label||k);
+  return {files,clipDocs,songDocs,missing}; }
+function packRender(){ const P=PACK.plan, box=$('packParts'); box.textContent=''; if(!P) return; P.parts.forEach((p,i)=>{ const b=document.createElement('button'); b.type='button'; b.className=PACK.done.has(i)?'':'primary'; b.textContent=(PACK.done.has(i)?'✓ ':'')+'下載第 '+(i+1)+' 包（'+Math.max(1,Math.round(p.size/1048576))+' MB）'; b.onclick=()=>packPart(i,b); box.append(b); }); }
+$('packPlan').onclick=async()=>{ const m=$('packMsg'); m.textContent='整理中…'; try{ if(Cloud.dirty){ clearTimeout(Cloud.t); await cloudFlush(); } const F=await packFiles(); const parts=[]; let cur={files:[],size:0}; for(const f of F.files){ if(cur.files.length&&cur.size+f.size>PACK_MAX){ parts.push(cur); cur={files:[],size:0}; } cur.files.push(f); cur.size+=f.size; } if(cur.files.length||!parts.length) parts.push(cur);
+    PACK.plan={parts,F}; PACK.id=Date.now().toString(36); PACK.done=new Set(); packRender(); const nc=F.clipDocs.length, ns=F.songDocs.length+F.files.filter(f=>f.kind==='song').length;
+    m.textContent='共 '+parts.length+' 包：'+nc+' 個片段、'+ns+' 首歌。每包按一次下載，存到「檔案」裡同一個地方就好。'+(F.missing.length?' 這個畫面裡沒有「'+F.missing.join('」「')+'」，這幾首要在離線版重選一次音檔。':''); }catch(e){ m.textContent='整理失敗：'+(e&&e.message||e); } };
+async function packPart(i,btn){ const P=PACK.plan; if(!P) return; const m=$('packMsg'); btn.disabled=true; const p=P.parts[i]; try{ const entries=[]; let k=0;
+    for(const f of p.files){ k++; m.textContent='第 '+(i+1)+' 包：讀取 '+k+' / '+p.files.length+'…'; let blob=null; if(f.kind==='asset'){ const r=await fetch(assetUrl(f.id)); if(!r.ok) throw new Error('讀不到手機的一個檔案（'+r.status+'）'); blob=await r.blob(); } else { const rec=await cacheGet('song:'+f.key); blob=rec&&rec.buf?new Blob([rec.buf]):rec&&rec.blob?new Blob([await rec.blob.arrayBuffer()]):null; if(!blob) throw new Error('讀不到這台裝置上的歌'); }
+      f.size=blob.size; entries.push({name:(f.kind==='asset'?'a/':'s/')+f.id,blob}); }
+    const head={v:1,pack:PACK.id,part:i+1,parts:P.parts.length};
+    if(i===0){ const ana={}, keys=new Set([...P.F.songDocs.map(d=>d.key),...P.F.files.filter(f=>f.kind==='song').map(f=>f.key),...Object.keys(store.get('songs',{}))]); for(const kk of keys){ try{ const d=await Cloud.db.doc('kdana/'+docId(kk)).get(); if(d.exists) ana[kk]=d.data(); }catch(e){} }
+      let mot=[]; try{ mot=(await Cloud.db.collection('kdmot').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
+      head.made=new Date().toISOString(); head.state=JSON.parse(JSON.stringify(mem)); head.clips=P.F.clipDocs; head.songs=P.F.songDocs; head.ana=ana; head.mot=mot; head.files=P.parts.flatMap((pp,pi)=>pp.files.map(f=>({...f,part:pi+1}))); head.missing=P.F.missing;
+      head.counts={clips:P.F.clipDocs.length,songs:P.F.songDocs.length+P.F.files.filter(f=>f.kind==='song').length,names:Object.keys((mem.notes)||{}).length,custom:Object.values(mem.clipOpts||{}).filter(o=>o&&(o.beats||o.inp!=null)).length}; }
+    entries.unshift({name:'part.json',blob:new Blob([JSON.stringify(head)],{type:'application/json'})});
+    m.textContent='第 '+(i+1)+' 包：打包中…'; const zip=await makeZip(entries); const dl=window.claude&&await window.claude.use('downloads'); if(!dl) throw new Error('這個畫面不能下載檔案');
+    m.textContent='第 '+(i+1)+' 包好了（'+Math.round(zip.size/1048576)+' MB），請在跳出的畫面按儲存。'; await dl.save({filename:'recap-pack-'+PACK.id+'-'+(i+1)+'of'+P.parts.length+'.zip',data:zip}); PACK.done.add(i); m.textContent='第 '+(i+1)+' 包已交給系統儲存。'+(PACK.done.size<P.parts.length?'接著按下一包。':'全部 '+P.parts.length+' 包都好了，到離線版選這些檔案。'); }
+  catch(e){ m.textContent=(e&&e.code==='declined')?'沒有儲存，要的話再按一次這一包。':'這一包沒有成功：'+(e&&(e.message||e.code)||e); diag('pack',e,{part:i+1}); }
+  btn.disabled=false; packRender(); }
+$('btnSave').onclick=async()=>{ if(!outBlob) return; const name='recap-'+new Date().toISOString().slice(0,10)+'.mp4'; let dl=null; try{ dl=window.claude&&await window.claude.use('downloads'); }catch(e){}
+  if(dl){ try{ await dl.save({filename:name,data:outBlob}); $('outMsg').textContent='已交給系統儲存。'; }catch(e){ $('outMsg').innerHTML=e&&e.code==='declined'?'沒有儲存。要存的話再按一次。':'<span class="err">存不了（'+(e&&e.code||'unknown')+'）。可以長按上面的影片另存。</span>'; } }
+  else { const a=document.createElement('a'); a.href=outUrl; a.download=name; document.body.append(a); a.click(); a.remove(); } };
+
+restoreAll();
+/* ---------- editor: size, position, and which part of a video ---------- */
+$('list').addEventListener('click',e=>{ const cv=e.target.closest('.clip > canvas'); if(!cv) return; const row=cv.closest('.clip'), c=S.clips.find(x=>String(x.id)===row.dataset.id); if(c) openEditor(c); });
+const E={c:null,tf:null,src:null,sw:0,sh:0,raf:0,playing:false,token:0};
+const edCv=$('edCv'), edx=edCv.getContext('2d'), edv=document.createElement('video'); edv.muted=true; edv.playsInline=true; edv.preload='auto';
+function edSp(){ return +$('edSpeed').value||1; }
+function beatSec(){ return S.grid?60/S.grid.bpm:0.5; }
+function edLen(){ const c=E.c, s=c.slot!=null?S.slots[c.slot]:null, v=$('edLen').value; if(c.type==='video'&&v==='-1'){ return Math.max(0.2,((+$('edEnd').value||0)-(+$('edStart').value||0))/edSp()); }
+  if(c.type==='video'&&+v>0) return +v*beatSec();
+  let L=s?s.t1-s.t0:beatSec(); if(c.type==='video'){ const d=c.dur||edv.duration||0, b=beatSec(), avail=(d-(+$('edStart').value||0))/edSp(); L=Math.min(L,Math.max(1,Math.floor(avail/b+0.03))*b); } return L; }
+function edMinSpan(){ const v=$('edLen').value; return v==='-1'?0.3:v==='0'?beatSec()*edSp():(+v)*beatSec()*edSp(); }
+function edDraw(){ if(!E.c) return; edChips(); if(!E.tf) return; if(E.src&&E.sw) drawFit(edx,E.src,E.sw,E.sh,edCv.width,edCv.height,E.tf); else label(edx,edCv.width,edCv.height,'讀取中…');
+  $('edZoomV').textContent=Math.round(E.tf.z*100)+'%'; if(E.c.type==='video'){ $('edStartV').textContent=(+$('edStart').value).toFixed(1)+' 秒'; const whole=$('edLen').value==='-1'; $('edEndV').textContent=(+$('edEnd').value).toFixed(1)+' 秒'+(whole?'':'（選「播完選的這一段」才會用到）'); $('edNote2').textContent=($('edLen').value==='0'?'長度自動跟著節奏，大約 ':'這個片段會播 ')+edLen().toFixed(2)+' 秒'+(edSp()!==1?'（用掉影片 '+(edLen()*edSp()).toFixed(2)+' 秒，'+edSp()+'× 速度）':'')+($('edLen').value==='0'?'。從這裡開始影片還剩 '+Math.max(0,((E.c.dur||edv.duration||0)-(+$('edStart').value||0))).toFixed(1)+' 秒，不夠長會自動縮短，不會停住。':''); filmMask(); } }
+async function openEditor(c){ if(c.bad) return; stopPlay(); E.c=c; E.token++; const tok=E.token; E.src=null; E.sw=0; E.playing=false; $('edMsg').textContent=''; $('edTitle').textContent=(c.type==='video'?'選段落和大小':'調整大小和位置')+(noteOf(c.key)?'：'+noteOf(c.key):'');
+  $('ed').hidden=false; $('edVid').hidden=c.type!=='video'; $('edPlay').textContent='播放這一段';
+  if(c.type==='photo'){ const ph=await getPhoto(c,1280,10); if(tok!==E.token||!ph) return; E.src=ph.bmp; E.sw=ph.w; E.sh=ph.h; }
+  else { edv.src=playUrl(c); try{ const pr=edv.play(); pr&&pr.then(()=>{ if(!E.playing) edv.pause(); }).catch(()=>{}); }catch(e){} await new Promise(res=>{ if(edv.readyState>=2) return res(); edv.onloadeddata=res; edv.onerror=res; setTimeout(res,6000); }); if(tok!==E.token) return; E.src=edv; E.sw=edv.videoWidth; E.sh=edv.videoHeight; const d=c.dur||edv.duration||0, len=edLen();
+    $('edLen').value=String(c.beats||0); $('edSpeed').value=String(c.speed||1); if(!$('edSpeed').value) $('edSpeed').value='1'; const st=$('edStart'), en=$('edEnd'); en.max=d.toFixed(2); en.value=Math.min(d,c.out??d); en.disabled=d<0.6; st.max=Math.max(0,d-Math.min(edMinSpan(),d)).toFixed(2); st.value=c.beats===-1?Math.min(c.inp||0,+en.value-0.3):(!c.beats&&c.inp!=null)?Math.min(c.inp,+st.max):inPoint(c,len); st.disabled=+st.max<=0.05;
+    const canTrim=('VideoEncoder' in window)&&!!window.Mp4Muxer&&(DB.ok||Cloud.ok)&&S.keep&&!c.trimmed; $('edTrimWrap').hidden=!canTrim; $('edKeep').hidden=!canTrim; $('edTrim').checked=canTrim&&!c.stored;
+    $('edSnd').checked=!!c.snd; $('edSnd').disabled=!!c.noSound;
+    const need=len*(c.speed||1), want=c.beats===-1?0:need<=1.6?2:need<=2.6?3:need<=4.5?5:need<=7.5?8:0; $('edKeep').value=String(want);
+    $('edSwapWrap').hidden=!c.trimmed; $('edNote').textContent=c.trimmed?'這支影片只剩你之前保留的這一段。想換別段，按「換回完整影片」從相簿再選一次這支影片。':canTrim?(c.stored?'整支影片已經存在手機了。勾「只存這一段」會改成只留這幾秒，之後就不能換別段。':'勾選「只存這一段」的話，完成後只留從開始位置起的這幾秒並存起來。'):'';
+    edv.onseeked=()=>{ if(E.c!==c) return; if(E.want!=null&&Math.abs(edv.currentTime-E.want)>0.04&&!E.playing){ const w=E.want; E.want=null; try{ edv.currentTime=w; }catch(e){} return; } E.want=null; edDraw(); }; try{ edv.currentTime=+st.value; }catch(e){} drawFilm(c,tok); edChips(); setTimeout(()=>{ if(E.c===c&&E.token===tok&&!E.playing) edLoop(); },350); }
+  $('edPrev').hidden=S.clips.indexOf(c)<=0; $('edNext').hidden=S.clips.indexOf(c)>=S.clips.length-1;
+  E.tf=c.tf?{...c.tf}:{z:defZ(E.sw,E.sh,9,16),ox:0,oy:0}; $('edZoom').value=E.tf.z; edDraw(); }
+const filmBase=document.createElement('canvas'); filmBase.width=1040; filmBase.height=108;
+function filmMask(){ const fc=$('edFilm'), x=fc.getContext('2d'), c=E.c; x.clearRect(0,0,fc.width,fc.height); x.drawImage(filmBase,0,0); if(!c||c.type!=='video') return; const d=c.dur||edv.duration||0; if(!d) return; const a=+$('edStart').value, b=$('edLen').value==='-1'?+$('edEnd').value:Math.min(d,a+edLen()*edSp()); x.fillStyle='rgba(0,0,0,.62)'; x.fillRect(0,0,a/d*fc.width,fc.height); x.fillRect(b/d*fc.width,0,fc.width-b/d*fc.width,fc.height); x.fillStyle='#fff'; x.fillRect(a/d*fc.width-2,0,4,fc.height); x.fillRect(b/d*fc.width-2,0,4,fc.height); }
+async function drawFilm(c,tok){ const fc=filmBase, fx=fc.getContext('2d'); fx.clearRect(0,0,fc.width,fc.height); filmMask(); const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url;
+  await new Promise(res=>{ v.onloadeddata=res; v.onerror=res; setTimeout(res,6000); }); const d=c.dur||v.duration||0, n=10, cw=fc.width/n;
+  for(let i=0;i<n;i++){ if(tok!==E.token) break; await seekVideo(v,Math.min(Math.max(0,d-0.05),d*(i+0.5)/n)); if(!v.videoWidth) continue; const k=Math.max(cw/v.videoWidth,fc.height/v.videoHeight); fx.save(); fx.beginPath(); fx.rect(i*cw,0,cw-2,fc.height); fx.clip(); fx.drawImage(v,i*cw+(cw-v.videoWidth*k)/2,(fc.height-v.videoHeight*k)/2,v.videoWidth*k,v.videoHeight*k); fx.restore(); if(tok===E.token) filmMask(); }
+  v.removeAttribute('src'); v.load(); }
+function edSeek(t){ E.want=t; if(edv.seeking) return; try{ edv.currentTime=t; }catch(e){} }
+function edLoop(){ const c=E.c; if(!c||c.type!=='video') return; edStop(); const a=+$('edStart').value, len=edLen(); E.playing=true; $('edPlay').textContent='停止'; try{ edv.currentTime=a; }catch(e){} try{ edv.playbackRate=edSp(); }catch(e){} edv.play().catch(()=>{});
+  const span=len*edSp(); const loop=()=>{ if(!E.playing) return; if(edv.currentTime>=a+span||edv.ended){ try{ edv.currentTime=a; }catch(e){} edv.play().catch(()=>{}); } edDraw(); E.raf=requestAnimationFrame(loop); }; loop(); }
+function edChips(){ const v=$('edLen').value; document.querySelectorAll('#edLenChips button').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); const big=$('edStartBig'); if(big) big.textContent=(+$('edStart').value).toFixed(1)+' 秒'; }
+function edSetStart(t){ const st=$('edStart'); t=Math.max(0,Math.min(+st.max,t)); st.value=t; const en=$('edEnd'); if($('edLen').value==='-1'&&+st.value>+en.value-0.3) en.value=Math.min(+en.max,+st.value+0.3); edSeek(+st.value); edDraw(); }
+function edStop(){ E.playing=false; cancelAnimationFrame(E.raf); edv.pause(); $('edPlay').textContent='播放這一段'; }
+document.querySelectorAll('#edLenChips button').forEach(b=>b.onclick=()=>{ $('edLen').value=b.dataset.v; $('edLen').onchange(); edChips(); edLoop(); });
+document.querySelectorAll('.nud button').forEach(b=>b.onclick=()=>{ const n=b.dataset.n, bt=S.grid?60/S.grid.bpm:0.5, d=n==='b'?bt*edSp():n==='-b'?-bt*edSp():+n; edStop(); edSetStart(+$('edStart').value+d); edLoop(); });
+(()=>{ const fc=$('edFilm'); let dg=null; const tAt=e=>{ const r=fc.getBoundingClientRect(), d=E.c&&(E.c.dur||edv.duration)||0; return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*d; };
+  fc.addEventListener('pointerdown',e=>{ const c=E.c; if(!c||c.type!=='video'||$('edStart').disabled) return; e.preventDefault(); edStop(); const t=tAt(e), a=+$('edStart').value, span=$('edLen').value==='-1'?(+$('edEnd').value-a):edLen()*edSp(); dg={off:(t>=a&&t<=a+span)?t-a:Math.min(span/2,t)}; edSetStart(t-dg.off); try{ fc.setPointerCapture(e.pointerId); }catch(err){} try{ edv.play().then(()=>{ if(!E.playing) edv.pause(); }).catch(()=>{}); }catch(err){} });
+  fc.addEventListener('pointermove',e=>{ if(!dg) return; edSetStart(tAt(e)-dg.off); });
+  const up=()=>{ if(!dg) return; dg=null; edLoop(); }; fc.addEventListener('pointerup',up); fc.addEventListener('pointercancel',up); })();
+$('edNext').onclick=()=>{ E.go=1; $('edDone').click(); }; $('edPrev').onclick=()=>{ E.go=-1; $('edDone').click(); };
+$('edZoom').oninput=e=>{ E.tf.z=+e.target.value; edDraw(); };
+$('edStart').oninput=e=>{ edStop(); edSetStart(+e.target.value); };
+$('edStart').onchange=()=>edLoop();
+$('edEnd').oninput=e=>{ edStop(); const st=$('edStart'); if($('edLen').value!=='-1'){ $('edLen').value='-1'; st.max=Math.max(0,+e.target.max-0.3).toFixed(2); st.disabled=false; if(!$('edKeep').hidden) $('edKeep').value='0'; } if(+e.target.value<+st.value+0.3) st.value=Math.max(0,+e.target.value-0.3); try{ edv.currentTime=Math.max(0,+e.target.value-0.05); }catch(err){} edDraw(); };
+$('edPlay').onclick=()=>{ if(E.playing){ edStop(); try{ edv.currentTime=+$('edStart').value; }catch(e){} return; } const a=+$('edStart').value, len=edLen(); E.playing=true; $('edPlay').textContent='停止'; try{ edv.currentTime=a; }catch(e){}
+  try{ edv.playbackRate=edSp(); }catch(e){} edv.play().catch(()=>{}); const span=len*edSp(); const loop=()=>{ if(!E.playing) return; if(edv.currentTime>=a+span||edv.ended){ try{ edv.currentTime=a; }catch(e){} edv.play().catch(()=>{}); } edDraw(); E.raf=requestAnimationFrame(loop); }; loop(); };
+$('edReset').onclick=()=>{ E.tf={z:defZ(E.sw,E.sh,9,16),ox:0,oy:0}; $('edZoom').value=E.tf.z; edDraw(); };
+(()=>{ const st=$('edStage'); let drag=null; st.addEventListener('pointerdown',e=>{ drag={x:e.clientX,y:e.clientY,ox:E.tf.ox||0,oy:E.tf.oy||0}; st.setPointerCapture(e.pointerId); });
+  st.addEventListener('pointermove',e=>{ if(!drag) return; const r=st.getBoundingClientRect(); E.tf.ox=Math.max(-1.5,Math.min(1.5,drag.ox+(e.clientX-drag.x)/r.width)); E.tf.oy=Math.max(-1.5,Math.min(1.5,drag.oy+(e.clientY-drag.y)/r.height)); edDraw(); });
+  const up=()=>{ drag=null; }; st.addEventListener('pointerup',up); st.addEventListener('pointercancel',up); })();
+function closeEditor(){ edStop(); E.token++; E.c=null; $('ed').hidden=true; edv.removeAttribute('src'); edv.load(); }
+$('edCancel').onclick=closeEditor;
+$('edLen').onchange=()=>{ edStop(); setTimeout(edChips,0); const c=E.c; if(!c) return; const whole=$('edLen').value==='-1', d=c.dur||edv.duration||0, s=c.slot!=null?S.slots[c.slot]:null, len=s?s.t1-s.t0:1, st=$('edStart'); st.max=Math.max(0,d-Math.min(edMinSpan(),d)).toFixed(2); st.disabled=+st.max<=0.05; if(whole) $('edKeep').value='0'; edDraw(); };
+$('edSpeed').onchange=()=>{ edStop(); $('edLen').onchange(); };
+$('edSwap').onchange=e=>{ const f=e.target.files[0], c=E.c; e.target.value=''; if(!f||!c) return; const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); }
+  c.url&&URL.revokeObjectURL(c.url); c.file=f; c.url=URL.createObjectURL(f); c.name=f.name; c.osize=f.size; if(c.stored) stashDel(c); c.trimmed=false; c.stored=false; c.bytes=0; c.dur=0; c.inp=null; c.thumb=null; c.pcm=null; c.abuf=null; c.noSound=false;
+  const pv0=document.createElement('video'); pv0.preload='metadata'; pv0.src=c.url; pv0.onloadedmetadata=()=>{ c.dur=isFinite(pv0.duration)?pv0.duration:0; thumbQ.push(c); pumpThumbs(); saveClipOpts(); refresh(); showStore(); openEditor(c); }; };
+async function trimVideo(c,start,keep,onProg){ // re-encode just the chosen seconds (picture + its sound) into a small mp4
+  const v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url; await new Promise(res=>{ v.onloadeddata=res; v.onerror=res; setTimeout(res,8000); });
+  if(!v.videoWidth) throw new Error('影片讀不了'); const d=c.dur||v.duration||0; keep=Math.min(keep,Math.max(0.2,d-start)); const k=Math.min(1,1920/Math.max(v.videoWidth,v.videoHeight)), W=Math.round(v.videoWidth*k/2)*2, H=Math.round(v.videoHeight*k/2)*2;
+  const cfg=await pickVideoCfg(W,H,Math.round(Math.min(8e6,Math.max(1.2e6,130e6/keep)))); if(!cfg) throw new Error('這台裝置不能裁切這支影片'); // keeps a long segment under the 20 MB cloud limit
+  const n=Math.max(2,Math.round(keep*FPS)), dur=n/FPS; let pcm=c.pcm?slicePcm(c.pcm,start,dur):null, acfg=null; if(pcm&&pcm.ch[0].length>64) acfg=await pickAudioCfg(pcm.sr,pcm.ch.length); else pcm=null;
+  const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H,frameRate:FPS},audio:acfg?{codec:acfg.name,numberOfChannels:acfg.cfg.numberOfChannels,sampleRate:acfg.cfg.sampleRate}:undefined,fastStart:'in-memory',firstTimestampBehavior:'offset'});
+  let err=null; const enc=new VideoEncoder({output:(ch,m)=>mux.addVideoChunk(ch,m),error:e=>err=e}); enc.configure(cfg); const cv=document.createElement('canvas'); cv.width=W; cv.height=H; const x=cv.getContext('2d',{alpha:false});
+  for(let i=0;i<n;i++){ if(err) throw err; await seekVideo(v,Math.min(Math.max(0,d-0.04),start+(i+0.5)/FPS)); x.drawImage(v,0,0,W,H); const fr=new VideoFrame(cv,{timestamp:Math.round(i*1e6/FPS),duration:Math.round(1e6/FPS)}); enc.encode(fr,{keyFrame:i%15===0}); fr.close(); while(enc.encodeQueueSize>6) await new Promise(r=>setTimeout(r,4)); onProg&&onProg(i/n); }
+  await enc.flush(); enc.close();
+  if(acfg){ const sr=acfg.cfg.sampleRate, ch=acfg.cfg.numberOfChannels, m=Math.round(dur*sr), step=pcm.sr/sr, data=new Float32Array(m*ch);
+    for(let cc=0;cc<ch;cc++){ const sd=pcm.ch[Math.min(cc,pcm.ch.length-1)]; for(let i=0;i<m;i++){ const q=i*step, j=Math.floor(q); data[cc*m+i]=j+1<sd.length?sd[j]+(sd[j+1]-sd[j])*(q-j):0; } }
+    let aErr=null; const aenc=new AudioEncoder({output:(cnk,meta)=>mux.addAudioChunk(cnk,meta),error:e=>aErr=e}); aenc.configure(acfg.cfg);
+    const ad=new AudioData({format:'f32-planar',sampleRate:sr,numberOfFrames:m,numberOfChannels:ch,timestamp:0,data}); aenc.encode(ad); ad.close(); await aenc.flush(); aenc.close(); if(aErr) throw aErr; }
+  mux.finalize(); v.removeAttribute('src'); v.load(); return {blob:new Blob([mux.target.buffer],{type:'video/mp4'}),dur}; }
+$('edDone').onclick=async()=>{ const c=E.c; if(!c) return; edStop(); const z0=defZ(E.sw,E.sh,9,16); c.tf=(Math.abs(E.tf.z-z0)<0.005&&!E.tf.ox&&!E.tf.oy)?null:{z:+E.tf.z.toFixed(3),ox:+(E.tf.ox||0).toFixed(4),oy:+(E.tf.oy||0).toFixed(4)};
+  if(c.type==='video'){ const start=+$('edStart').value; c.inp=start; c.speed=edSp(); c.beats=+$('edLen').value; const d0=c.dur||edv.duration||0, end=+$('edEnd').value; c.out=(c.beats===-1&&end<d0-0.05)?end:null; const willTrim=!$('edTrimWrap').hidden&&$('edTrim').checked; c.snd=$('edSnd').checked;
+    if((c.snd||willTrim)&&!c.pcm&&!c.noSound){ $('edMsg').textContent='讀取聲音…'; $('edDone').disabled=true; await ensurePcm(c); $('edDone').disabled=false; } if(c.snd&&!c.pcm){ c.snd=false; }
+    if(!$('edTrimWrap').hidden&&$('edTrim').checked){ $('edDone').disabled=true; try{ const r=await trimVideo(c,start,(+$('edKeep').value)||Math.max(0.3,(c.out??d0)-start),p=>{ $('edMsg').textContent='裁切中 '+Math.round(p*100)+'%'; });
+        const v=vpool.get(c.id); if(v){ v.pause(); v.removeAttribute('src'); v.load(); vpool.delete(c.id); } URL.revokeObjectURL(c.url); if(c.pcm){ c.pcm=slicePcm(c.pcm,start,r.dur); c.abuf=null; } c.file=r.blob; c.url=URL.createObjectURL(r.blob); c.dur=r.dur; c.inp=0; c.out=null; c.trimmed=true; c.stored=false; c.thumb=null; thumbQ.push(c);
+      }catch(err){ $('edMsg').innerHTML='<span class="err">沒有裁切成功：'+(err&&err.message||err)+'。位置和大小已經記住，影片下次要重選。</span>'; $('edDone').disabled=false; saveClipOpts(); refresh(); return; }
+      $('edDone').disabled=false; } }
+  saveClipOpts(); closeEditor(); curSlot=-2; refresh(); pumpThumbs(); storePending(); if(E.go){ const g=E.go; E.go=0; const k=S.clips.indexOf(c); const nx=g>0?S.clips.slice(k+1).find(x=>!x.bad):S.clips.slice(0,Math.max(0,k)).reverse().find(x=>!x.bad); if(nx){ const row=document.querySelector('[data-id="'+nx.id+'"]'); openEditor(nx); if(row&&nx.slot!=null) markNow(nx.slot); } } };
+window.__rkDG=()=>DG.log.map(x=>x.what); window.__rkIn=(c,l)=>inPoint(c,l); window.__rkM=()=>MotS.busy||S.clips.some(c=>c.type==="video"&&!c.bad&&c.dur>=4&&!motOf(c)&&!c.motFail); window.__rk={S,MOT,DB,Cloud,mem,PC,Sm,openEditor,E,analyze,buildSlots,refresh,runExport,get blob(){return outBlob;}};
+refresh();
+/* the preview follows you down the page as a small window, so edits in the list show right away */
+let dockOff=false;
+function dockCheck(force){ const st=$('stage'), slot=$('stageSlot'); if(!st||!S.slots.length){ return; } const ref=st.classList.contains('dock')?slot:st; const b=ref.getBoundingClientRect(); const out=b.bottom<60||b.top>innerHeight-60; const want=out&&!dockOff&&(force||true); if(want&&!st.classList.contains('dock')){ slot.style.display='block'; slot.style.height=st.offsetHeight+'px'; slot.style.width=st.offsetWidth+'px'; slot.style.margin='0 auto'; st.classList.add('dock'); } else if(!want&&st.classList.contains('dock')){ st.classList.remove('dock'); slot.style.display='none'; } if(!out) dockOff=false; }
+addEventListener('scroll',()=>dockCheck(),{passive:true}); addEventListener('resize',()=>dockCheck());
+$('miniPlay').onclick=e=>{ e.stopPropagation(); $('btnPlay').click(); };
+$('miniUp').onclick=e=>{ e.stopPropagation(); $('stageSlot').scrollIntoView({block:'center',behavior:'smooth'}); };
+$('miniX').onclick=e=>{ e.stopPropagation(); dockOff=true; dockCheck(); };
+setInterval(()=>{ const b=$('miniPlay'); if(b) b.textContent=playing?'❚❚':'▶'; },300);
+/* a new version of this page reloads it in place: keep where the person was (song, playhead, scroll, a name being typed) and put it back */
+{ const hot=self.claude&&self.claude.hot;
+  if(hot&&hot.snapshot) hot.snapshot(()=>{ const ni=document.querySelector('.noteIn'), row=ni&&ni.closest('.clip'), c=row&&S.clips.find(x=>String(x.id)===row.dataset.id); return {song:S.audio&&S.audio.key||null,t:+($('player').currentTime||0).toFixed(2),y:Math.round(scrollY),note:c?{key:c.key,v:ni.value}:null,at:Date.now()}; });
+  const back=d=>{ if(!d||!d.at) return; const t0=Date.now(); const tick=()=>{ if(Date.now()-t0>30000) return; if(!S.grid||(d.song&&(!S.audio||S.audio.key!==d.song)&&S.songs.some(x=>x.key===d.song&&!x.grid))){ if(d.song&&S.audio&&S.audio.key!==d.song){ const i=S.songs.findIndex(x=>x.key===d.song); if(i>=0&&!tick.sw){ tick.sw=1; selectSong(i); } } setTimeout(tick,400); return; }
+      if(d.t) seekTo(d.t); if(d.y) scrollTo(0,d.y); if(d.note&&d.note.v){ const c=S.clips.find(x=>x.key===d.note.key); const row=c&&document.querySelector('[data-id="'+c.id+'"] .name'); if(row){ editNote(c,row); const ni=document.querySelector('.noteIn'); if(ni) ni.value=d.note.v; } }
+      const ts=Object.assign(document.createElement('div'),{textContent:'已換成新版，剛剛的進度都在。',role:'status'}); ts.style.cssText='position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:14px;z-index:50;max-width:90vw;text-align:center'; document.body.append(ts); setTimeout(()=>ts.remove(),5000); };
+    tick(); };
+  if(hot&&hot.ready) hot.ready(back); else if(hot&&hot.data) back(hot.data); }
+</script>
+</body>
+</html>
