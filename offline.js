@@ -68,28 +68,33 @@ async function zipEntries(file){ const tailLen = Math.min(file.size, 65557); con
   return out; }
 
 const IMP = {busy: false};
-async function importPacks(files, log){ const parts = []; for(const f of files){ try{ const ents = await zipEntries(f); const pj = ents.find(e => e.name === 'part.json'); if(!pj){ log('「' + f.name + '」不是離線版的打包檔，跳過。'); continue; } const head = JSON.parse(await pj.blob.text()); parts.push({file: f, head, ents}); }catch(e){ log('「' + f.name + '」讀不了：' + (e.message || e)); } }
+async function importPacks(files, log, ask){ const parts = []; for(const f of files){ try{ const ents = await zipEntries(f); const pj = ents.find(e => e.name === 'part.json'); if(!pj){ log('「' + f.name + '」不是離線版的打包檔，跳過。'); continue; } const head = JSON.parse(await pj.blob.text()); parts.push({file: f, head, ents}); }catch(e){ log('「' + f.name + '」讀不了：' + (e.message || e)); } }
   if(!parts.length) throw new Error('沒有可以用的打包檔');
   const packs = {}; for(const p of parts){ (packs[p.head.pack] = packs[p.head.pack] || []).push(p); }
   const ids = Object.keys(packs).sort((a, b) => packs[b].some(p => p.head.part === 1) - packs[a].some(p => p.head.part === 1) || b.localeCompare(a)); const use = packs[ids[0]]; if(ids.length > 1) log('選到不同次打包的檔案，只用最新那次的。');
   const first = use.find(p => p.head.part === 1); const total = use[0].head.parts; const have = new Set(use.map(p => p.head.part)); const lack = []; for(let i = 1; i <= total; i++) if(!have.has(i)) lack.push(i);
   let head = first ? first.head : null; if(!head){ const d = await LocalDB.doc('offline/lastpack').get(); head = d.exists && d.data().pack === use[0].head.pack ? d.data().head : null; }
   if(!head) throw new Error('缺第 1 包（裡面有進度和設定），請把第 1 包也一起選進來。');
+  if(first){ const lp = await LocalDB.doc('offline/lastpack').get(); const st = await LocalDB.doc('kd/state').get(); const had = (await LocalDB.collection('kdclips').get()).docs.length;
+    if(st.exists && !(lp.exists && lp.data().pack === head.pack) && had > 0 && !ask('離線版現在有 ' + had + ' 個片段。要用這次打包的內容（' + ((head.counts || {}).clips || 0) + ' 個片段）整個取代嗎？')) throw new Error('沒有取代，離線版保持原樣'); }
+  if(first && (head.shown || ((head.state || {}).order || []).length) && !(head.clips || []).length) throw new Error('這次的打包裡沒有片段，請在舊編輯器重新按「準備打包」');
   let nfile = 0; const todo = use.reduce((a, p) => a + p.ents.filter(e => e.name !== 'part.json').length, 0);
   const songMap = {}; // pack song id -> stored id
   for(const p of use){ for(const e of p.ents){ if(e.name === 'part.json') continue; nfile++; log('存到手機 ' + nfile + ' / ' + todo + '…', true);
       const [kind, id] = [e.name.slice(0, 1), e.name.slice(2)]; const info = (head.files || []).find(f => f.id === id) || {};
       if(kind === 'a'){ const m = await fileMeta(id); if(!(m && m.complete && m.size === e.size)) await putFile(id, e.blob, info.type || guessType(id, head)); }
       else if(kind === 's'){ const sid = 'S' + docId(info.key || id); const m = await fileMeta(sid); if(!(m && m.complete && m.size === e.size)) await putFile(sid, e.blob, info.type || 'audio/mp4'); songMap[id] = sid; } } }
-  // records: written once, from part 1
+  // records: written from part 1; the pack replaces what the offline version had before
   if(first){ log('寫入進度和設定…', true);
+    const keep = {kdclips: new Set((head.clips || []).map(d => docId(d.key))), kdsongs: new Set([...(head.songs || []).map(d => docId(d.key)), ...(head.files || []).filter(f => f.kind === 'song').map(f => docId(f.key))]), kdmot: new Set((head.mot || []).filter(v => v && v.key).map(v => docId(v.key)))};
+    for(const col of Object.keys(keep)){ for(const d of (await LocalDB.collection(col).get()).docs){ if(!keep[col].has(d.id)) await LocalDB.doc(col + '/' + d.id).delete(); } }
     for(const d of head.clips || []) await LocalDB.doc('kdclips/' + docId(d.key)).set(d);
     for(const d of head.songs || []) await LocalDB.doc('kdsongs/' + docId(d.key)).set(d);
     for(const f of (head.files || []).filter(f => f.kind === 'song')){ const sid = 'S' + docId(f.key); await LocalDB.doc('kdsongs/' + docId(f.key)).set({key: f.key, name: f.name, label: f.label, dur: f.dur, asset: sid, bytes: f.size}); }
     for(const [k, v] of Object.entries(head.ana || {})) await LocalDB.doc('kdana/' + docId(k)).set(v);
     for(const v of head.mot || []) if(v && v.key) await LocalDB.doc('kdmot/' + docId(v.key)).set(v);
     await LocalDB.doc('kd/state').set({v: 1, mem: head.state || {}});
-    await LocalDB.doc('offline/lastpack').set({pack: head.pack, head: {pack: head.pack, files: head.files, counts: head.counts, parts: head.parts, made: head.made, missing: head.missing}, at: Date.now()}); }
+    await LocalDB.doc('offline/lastpack').set({pack: head.pack, head: {pack: head.pack, files: head.files, counts: head.counts, parts: head.parts, made: head.made, missing: head.missing, lost: head.lost || []}, at: Date.now()}); }
   try{ await navigator.storage.persist(); }catch(e){}
   return {head, lack, total}; }
 function guessType(id, head){ const c = (head.clips || []).find(d => d.asset === id); if(c) return c.type === 'photo' ? 'image/jpeg' : 'video/mp4'; const s = (head.songs || []).find(d => d.asset === id); return s ? 'audio/mp4' : 'application/octet-stream'; }
@@ -111,7 +116,8 @@ async function ready(){ const box = document.getElementById('offStat'); if(!box)
   L.push(ok(s.songs > 0 && s.songsHere === s.songs, '歌 ' + s.songsHere + ' / ' + s.songs + ' 首在手機上'));
   L.push(ok(s.persisted === true, s.persisted === true ? '已允許長期保存（系統不會自動清掉）' : '還沒允許長期保存：從主畫面的圖示打開比較不會被系統清掉'));
   if(s.quota) L.push('· 用了 ' + mb(s.bytes) + '，這台手機還能放約 ' + mb(Math.max(0, s.quota - (s.usage || 0))));
-  if(s.pack && s.pack.counts){ const c = s.pack.counts; const cmp = (a, b, t) => (a >= b ? '✓ ' : '✗ ') + t + ' ' + a + ' / ' + b; L.push('跟打包的內容比對：'); L.push(cmp(s.clipsHere, c.clips, '片段')); L.push(cmp(s.songsHere, c.songs, '歌')); L.push(cmp(s.names, c.names, '名字')); L.push(cmp(s.custom, c.custom, '自己設的長度或起點'));
+  if(s.pack && s.pack.counts){ const c = s.pack.counts; const cmp = (a, b, t) => (a >= b ? '✓ ' : '✗ ') + t + ' ' + a + ' / ' + b; L.push('跟打包的內容比對：'); L.push((c.clips > 0 && s.clipsHere >= c.clips ? '✓ ' : '✗ ') + '片段 ' + s.clipsHere + ' / ' + c.clips + (c.clips ? '' : '（這次的打包沒有片段，請重新打包）')); L.push(cmp(s.songsHere, c.songs, '歌')); L.push(cmp(s.names, c.names, '名字')); L.push(cmp(s.custom, c.custom, '自己設的長度或起點'));
+    if(s.pack.lost && s.pack.lost.length) L.push('打包時有 ' + s.pack.lost.length + ' 個片段雲端沒有檔案，沒搬過來。');
     if(s.pack.missing && s.pack.missing.length) L.push('打包時那個畫面裡沒有「' + s.pack.missing.join('」「') + '」，在這裡重選一次音檔就好。'); }
   box.textContent = L.join('\n'); const allOk = s.sw && s.shell >= 4 && s.clips > 0 && s.clipsHere === s.clips && s.songsHere === s.songs;
   const bd = document.getElementById('offBadge'); if(bd){ bd.textContent = allOk ? '可以離線使用' : '還沒準備好離線'; bd.className = 'pill ' + (allOk ? 'ok' : 'warn'); } }
@@ -128,7 +134,9 @@ function ui(){ const h = document.querySelector('header'); if(!h) return; const 
   document.getElementById('offUpd').onclick = () => { const w = SWS.reg && SWS.reg.waiting; if(!w){ location.reload(); return; } SWS.updating = true; w.postMessage('skip'); };
   const log = (t, replace) => { const el = document.getElementById('offLog'); if(replace){ const lines = el.textContent.split('\n'); if(lines.length && /…$/.test(lines[lines.length - 1])) lines.pop(); lines.push(t); el.textContent = lines.join('\n'); } else el.textContent += (el.textContent ? '\n' : '') + t; };
   document.getElementById('offFile').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; if(!files.length || IMP.busy) return; IMP.busy = true; document.getElementById('offLog').textContent = '';
-    try{ const r = await importPacks(files, log); log('完成。' + (r.lack.length ? '還缺第 ' + r.lack.join('、') + ' 包，補選那幾包就好。' : '全部 ' + r.total + ' 包都搬好了。')); document.getElementById('offGo').hidden = false; }catch(err){ log('沒有完成：' + (err.message || err)); }
+    try{ const r = await importPacks(files, log, q => confirm(q)); const c = r.head.counts || {};
+      if(r.lack.length){ log('已存好這幾包。還缺第 ' + r.lack.join('、') + ' 包，補選那幾包就好。'); document.getElementById('offGo').hidden = false; }
+      else { log('完成：' + (c.clips || 0) + ' 個片段、' + (c.songs || 0) + ' 首歌都搬好了，馬上重新整理…'); IMP.busy = false; await ready(); setTimeout(() => location.reload(), 1500); return; } }catch(err){ log('沒有完成：' + (err.message || err)); }
     IMP.busy = false; ready(); };
   document.getElementById('offGo').onclick = () => location.reload();
   ready(); setInterval(ready, 15000); status().then(s => { if(!s.clips) document.getElementById('offImp').open = true; }); }

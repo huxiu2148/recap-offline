@@ -537,7 +537,7 @@ async function pumpMotion(){ if(MotS.busy||WK) return; MotS.busy=true; const tok
     let e=null; try{ e=await motionOf(c,tok); }catch(err){ e=null; } MotS.cur=null; if(tok!==MotS.tok) break; if(!e){ c.motFail=true; if(tok===MotS.tok&&Cloud.ok){ MOTFAIL.set(c.key,motSig(c)); Cloud.db.doc('kdmot/'+docId(c.key)).set({key:c.key,sig:motSig(c),fail:1}).catch(()=>{}); } continue; }
     MOT.set(c.key,e); c.mot0=null; if(Cloud.ok) Cloud.db.doc('kdmot/'+docId(c.key)).set(e).catch(()=>{}); scheduleRefresh(); }
   MotS.busy=false; MotS.cur=null; scheduleRefresh(); pcKick(); }
-async function loadMotion(){ if(!Cloud.ok) return; try{ const docs=(await Cloud.db.collection('kdmot').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); for(const e of docs){ if(e&&e.key&&Array.isArray(e.m)&&e.r) MOT.set(e.key,e); else if(e&&e.key&&e.fail) MOTFAIL.set(e.key,e.sig); } }catch(e){} S.clips.forEach(c=>c.mot0=null); }
+async function loadMotion(){ if(!Cloud.ok) return; try{ const docs=(await Cloud.db.collection('kdmot').limit(1000).get()).docs.map(x=>x.data()).filter(Boolean); for(const e of docs){ if(e&&e.key&&Array.isArray(e.m)&&e.r) MOT.set(e.key,e); else if(e&&e.key&&e.fail) MOTFAIL.set(e.key,e.sig); } }catch(e){} S.clips.forEach(c=>c.mot0=null); }
 const BEATS=[1,2,4,8,16];
 function tipFor(c){ if(c.type!=='video'||c.bad||!S.grid||c.slot==null||c.beats) return null; if((store.get('tipOff',{}))[c.key+'@'+(S.audio&&S.audio.key)]) return null;
   const s=S.slots[c.slot]; if(!s) return null; const p=60/S.grid.bpm, L=s.t1-s.t0, sp=c.speed||1, D=(c.dur||0)/sp; if(!D) return null; const sec=b=>(b*p).toFixed(1);
@@ -989,24 +989,31 @@ async function makeZip(entries){ const enc=new TextEncoder(), parts=[], cen=[]; 
   const cs=cen.reduce((a,x)=>a+(x.byteLength||x.length),0), z=new DataView(new ArrayBuffer(22)); z.setUint32(0,0x06054b50,true); z.setUint16(8,entries.length,true); z.setUint16(10,entries.length,true); z.setUint32(12,cs,true); z.setUint32(16,off,true);
   return new Blob([...parts,...cen,z.buffer],{type:'application/zip'}); }
 const PACK={plan:null,id:'',done:new Set()}; const PACK_MAX=(window.__rkPackMax||55)*1048576;
-async function packFiles(){ const files=[], seen=new Set(), songs=[], missing=[];
-  let clipDocs=[], songDocs=[]; try{ clipDocs=(await Cloud.db.collection('kdclips').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){} try{ songDocs=(await Cloud.db.collection('kdsongs').limit(500).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
-  for(const d of clipDocs) if(d.asset&&!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0}); }
-  for(const d of songDocs) if(d.asset&&!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0}); }
+async function readAll(col,what){ let r; try{ r=await Cloud.db.collection(col).limit(1000).get(); }catch(e){ throw new Error('讀不到手機的'+what+'（'+(e&&(e.message||e.code)||e)+'），這次先不打包，等一下再按一次'); } const d=r.docs.map(x=>x.data()).filter(Boolean); if(r.docs.length>=1000) throw new Error(what+'超過 1000 筆，這版打包處理不了'); return d; }
+async function packFiles(){ if(!Cloud.ok) throw new Error('還沒連上手機，連上後再按一次');
+  const files=[], seen=new Set(), songs=[], missing=[], lost=[];
+  const allClip=await readAll('kdclips','片段資料'); const songDocs=await readAll('kdsongs','歌的資料');
+  const byKey=new Map(allClip.map(d=>[d.key,d])); const clipDocs=[];
+  for(const c of S.clips){ const d=byKey.get(c.key);
+    if(d&&d.asset){ clipDocs.push(d); if(!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0,type:c.type==='photo'?'image/jpeg':(d.type==='video'?'video/mp4':'')}); } }
+    else if(c.file){ const id='P'+docId(c.key); clipDocs.push({key:c.key,name:c.name,type:c.type,asset:id,dur:c.dur||0,trimmed:!!c.trimmed,osize:c.osize||0,date:c.date||0,bytes:c.file.size,thumb:''}); seen.add(id); files.push({kind:'clip',id,size:c.file.size,ref:c,type:c.file.type||(c.type==='photo'?'image/jpeg':'video/mp4')}); }
+    else lost.push(c.name||c.key); }
+  if(S.clips.length&&!clipDocs.length) throw new Error('畫面上有 '+S.clips.length+' 個片段，但一個都讀不到，這次先不打包');
+  for(const d of songDocs) if(d.asset&&!seen.has(d.asset)){ seen.add(d.asset); files.push({kind:'asset',id:d.asset,size:d.bytes||0,type:'audio/mp4'}); }
   const recs=await cacheKeys('song:'); for(const r of recs){ const key=r.key.slice(5); if(songDocs.some(d=>d.key===key)) continue; let size=r.buf?r.buf.byteLength:(r.blob&&r.blob.size)||0; if(!size) continue; files.push({kind:'song',id:'s'+files.length,key,size,name:r.name,label:r.label,dur:r.dur,type:r.type||aType(r.blob,r.name)}); songs.push(key); }
   for(const [k,v] of Object.entries(store.get('songs',{}))) if(!songs.includes(k)&&!songDocs.some(d=>d.key===k)) missing.push(v.label||k);
-  return {files,clipDocs,songDocs,missing}; }
+  return {files,clipDocs,songDocs,missing,lost,shown:S.clips.length}; }
 function packRender(){ const P=PACK.plan, box=$('packParts'); box.textContent=''; if(!P) return; P.parts.forEach((p,i)=>{ const b=document.createElement('button'); b.type='button'; b.className=PACK.done.has(i)?'':'primary'; b.textContent=(PACK.done.has(i)?'✓ ':'')+'下載第 '+(i+1)+' 包（'+Math.max(1,Math.round(p.size/1048576))+' MB）'; b.onclick=()=>packPart(i,b); box.append(b); }); }
 $('packPlan').onclick=async()=>{ const m=$('packMsg'); m.textContent='整理中…'; try{ if(Cloud.dirty){ clearTimeout(Cloud.t); await cloudFlush(); } const F=await packFiles(); const parts=[]; let cur={files:[],size:0}; for(const f of F.files){ if(cur.files.length&&cur.size+f.size>PACK_MAX){ parts.push(cur); cur={files:[],size:0}; } cur.files.push(f); cur.size+=f.size; } if(cur.files.length||!parts.length) parts.push(cur);
     PACK.plan={parts,F}; PACK.id=Date.now().toString(36); PACK.done=new Set(); packRender(); const nc=F.clipDocs.length, ns=F.songDocs.length+F.files.filter(f=>f.kind==='song').length;
-    m.textContent='共 '+parts.length+' 包：'+nc+' 個片段、'+ns+' 首歌。每包按一次下載，存到「檔案」裡同一個地方就好。'+(F.missing.length?' 這個畫面裡沒有「'+F.missing.join('」「')+'」，這幾首要在離線版重選一次音檔。':''); }catch(e){ m.textContent='整理失敗：'+(e&&e.message||e); } };
+    m.textContent='共 '+parts.length+' 包：'+nc+' 個片段（畫面上有 '+F.shown+' 個）、'+ns+' 首歌，檔名都是 recap-pack-'+PACK.id+' 開頭。每包按一次下載，存到「檔案」裡同一個地方就好。'+(F.lost.length?' 有 '+F.lost.length+' 個片段手機和這台裝置都沒有檔案，搬不過去：「'+F.lost.slice(0,5).join('」「')+'」'+(F.lost.length>5?'等':'')+'。':'')+(F.missing.length?' 這個畫面裡沒有「'+F.missing.join('」「')+'」，這幾首要在離線版重選一次音檔。':''); }catch(e){ m.textContent='整理失敗：'+(e&&e.message||e); } };
 async function packPart(i,btn){ const P=PACK.plan; if(!P) return; const m=$('packMsg'); btn.disabled=true; const p=P.parts[i]; try{ const entries=[]; let k=0;
-    for(const f of p.files){ k++; m.textContent='第 '+(i+1)+' 包：讀取 '+k+' / '+p.files.length+'…'; let blob=null; if(f.kind==='asset'){ const r=await fetch(assetUrl(f.id)); if(!r.ok) throw new Error('讀不到手機的一個檔案（'+r.status+'）'); blob=await r.blob(); } else { const rec=await cacheGet('song:'+f.key); blob=rec&&rec.buf?new Blob([rec.buf]):rec&&rec.blob?new Blob([await rec.blob.arrayBuffer()]):null; if(!blob) throw new Error('讀不到這台裝置上的歌'); }
+    for(const f of p.files){ k++; m.textContent='第 '+(i+1)+' 包：讀取 '+k+' / '+p.files.length+'…'; let blob=null; if(f.kind==='asset'){ const r=await fetch(assetUrl(f.id)); if(!r.ok) throw new Error('讀不到手機的一個檔案（'+r.status+'）'); blob=await r.blob(); } else if(f.kind==='clip'){ blob=f.ref&&f.ref.file; if(!blob) throw new Error('讀不到這台裝置上的一個片段'); } else { const rec=await cacheGet('song:'+f.key); blob=rec&&rec.buf?new Blob([rec.buf]):rec&&rec.blob?new Blob([await rec.blob.arrayBuffer()]):null; if(!blob) throw new Error('讀不到這台裝置上的歌'); }
       f.size=blob.size; entries.push({name:(f.kind==='asset'?'a/':'s/')+f.id,blob}); }
     const head={v:1,pack:PACK.id,part:i+1,parts:P.parts.length};
-    if(i===0){ const ana={}, keys=new Set([...P.F.songDocs.map(d=>d.key),...P.F.files.filter(f=>f.kind==='song').map(f=>f.key),...Object.keys(store.get('songs',{}))]); for(const kk of keys){ try{ const d=await Cloud.db.doc('kdana/'+docId(kk)).get(); if(d.exists) ana[kk]=d.data(); }catch(e){} }
-      let mot=[]; try{ mot=(await Cloud.db.collection('kdmot').limit(2000).get()).docs.map(x=>x.data()).filter(Boolean); }catch(e){}
-      head.made=new Date().toISOString(); head.state=JSON.parse(JSON.stringify(mem)); head.clips=P.F.clipDocs; head.songs=P.F.songDocs; head.ana=ana; head.mot=mot; head.files=P.parts.flatMap((pp,pi)=>pp.files.map(f=>({...f,part:pi+1}))); head.missing=P.F.missing;
+    if(i===0){ const ana={}, keys=new Set([...P.F.songDocs.map(d=>d.key),...P.F.files.filter(f=>f.kind==='song').map(f=>f.key),...Object.keys(store.get('songs',{}))]); for(const kk of keys){ let d; try{ d=await Cloud.db.doc('kdana/'+docId(kk)).get(); }catch(e){ throw new Error('讀不到歌的拍子資料，等一下再按一次'); } if(d.exists) ana[kk]=d.data(); }
+      let mot=[]; try{ mot=await readAll('kdmot','動作分析'); }catch(e){ head.warn='動作分析沒讀到，離線版會自己重算'; }
+      head.made=new Date().toISOString(); head.state=JSON.parse(JSON.stringify(mem)); head.clips=P.F.clipDocs; head.songs=P.F.songDocs; head.ana=ana; head.mot=mot; head.files=P.parts.flatMap((pp,pi)=>pp.files.map(f=>{ const {ref,...o}=f; return {...o,part:pi+1}; })); head.missing=P.F.missing; head.lost=P.F.lost; head.shown=P.F.shown;
       head.counts={clips:P.F.clipDocs.length,songs:P.F.songDocs.length+P.F.files.filter(f=>f.kind==='song').length,names:Object.keys((mem.notes)||{}).length,custom:Object.values(mem.clipOpts||{}).filter(o=>o&&(o.beats||o.inp!=null)).length}; }
     entries.unshift({name:'part.json',blob:new Blob([JSON.stringify(head)],{type:'application/json'})});
     m.textContent='第 '+(i+1)+' 包：打包中…'; const zip=await makeZip(entries); const dl=window.claude&&await window.claude.use('downloads'); if(!dl) throw new Error('這個畫面不能下載檔案');
