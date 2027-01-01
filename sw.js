@@ -1,5 +1,5 @@
 /* recap 離線編輯器 service worker: the page's own files are kept in a cache; ./_blob/<id> is served from the phone's stored chunks. */
-const VERSION = 'dceb654abe';
+const VERSION = 'c6eadd6f5d';
 const SHELL = ['./', './index.html', './offline.js', './mp4-muxer.js', './mediabunny.min.mjs', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 const CACHE = 'rk-shell-' + VERSION;
 const CH = 1048576;

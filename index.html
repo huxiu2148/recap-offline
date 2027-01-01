@@ -60,6 +60,20 @@ button.on{border-color:var(--beat);color:var(--beat);font-weight:700}
 #stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
 #stage video.sv{background:transparent;transform-origin:50% 50%;opacity:0;pointer-events:none}
 #stage video.sv.on{opacity:1}
+#stage{container-type:size}
+#endFade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:4}
+#endTxt{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#fff;opacity:0;pointer-events:none;z-index:4;font-family:"Noto Serif TC","Songti TC","Times New Roman",serif;font-size:3.2cqh;letter-spacing:.02em;white-space:pre}
+.clip{content-visibility:auto;contain-intrinsic-size:auto 92px}
+.grpHead{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 0;padding:8px 10px;border:2px solid var(--accent,#e84828);border-bottom:0;border-radius:12px 12px 0 0;background:rgba(232,72,40,.07)}
+.grpHead b{font-size:14px}
+.grpHead select{min-height:36px}
+.clip.inGrp{border-left:4px solid var(--accent,#e84828);margin-left:0}
+.clip.inGrp.gLast{margin-bottom:10px}
+.clip.sel{outline:3px solid var(--accent,#e84828);outline-offset:-3px}
+.clip.selmode .meta{cursor:pointer}
+#grpBar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:50;background:var(--card,#fff);border:1px solid var(--line,#ccc);border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:10px;display:flex;flex-direction:column;gap:6px}
+#grpBar .row{margin:0}
+#grpBar button.on{outline:2px solid var(--accent,#e84828)}
 #seek{width:100%}
 #songTabs button{max-width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #songTabs:empty{display:none}
@@ -172,6 +186,7 @@ progress{width:100%;height:10px}
     <button id="sortName" type="button">依檔名排</button>
     <button id="sortDate" type="button">依日期排</button>
     <button id="clearClips" type="button">全部清除</button>
+    <button id="grpStart" type="button">做拼貼</button>
     <button id="tipAll" type="button" hidden>套用全部長短建議</button>
     <button id="bigAll" type="button" hidden>大影片都存建議的 30 秒</button>
   </div>
@@ -182,6 +197,12 @@ progress{width:100%;height:10px}
   <div id="tipSummary" class="muted" hidden></div>
   <div id="clipSummary" class="muted">還沒加入片段。順序會記在這台裝置上，下次把整個相簿重選一次就會排回原樣。</div>
   <div id="list"></div>
+  <div id="grpBar" hidden role="region" aria-label="做拼貼">
+    <div id="grpMsg"><b>做拼貼：</b>在清單上點 2 到 4 個片段</div>
+    <div class="row" id="grpLays" role="group" aria-label="拼貼版型"></div>
+    <div class="row" role="group" aria-label="格子怎麼出現"><button type="button" data-gfill="beat">一拍冒出一格</button><button type="button" data-gfill="all">一起出現</button></div>
+    <div class="row"><button id="grpMake" type="button" class="primary" disabled>做成拼貼</button><button id="grpCancel" type="button">取消</button></div>
+  </div>
 </section>
 
 <section aria-labelledby="h-pace">
@@ -205,6 +226,13 @@ progress{width:100%;height:10px}
     <button type="button" data-fill="stop">影片提早結束</button>
     <button type="button" data-fill="loop">從頭重複</button>
   </div>
+  <div class="row"><button id="onePer" type="button">全部一拍一張</button><span class="muted">像你手剪的那支：每張照片和影片都只放一拍</span></div>
+  <div class="row"><label class="chk"><input type="checkbox" id="endOn"> 結尾：最後一段停久一點，淡出後放一行字</label></div>
+  <div class="row" id="endRow" hidden>
+    <span class="muted">停留</span><select id="endHold" aria-label="最後一段停多久"><option value="3">3 秒</option><option value="5">5 秒</option><option value="7">7 秒</option><option value="10">10 秒</option></select>
+    <span class="muted">淡出</span><select id="endFadeSel" aria-label="淡出多久"><option value="0.5">0.5 秒</option><option value="1">1 秒</option><option value="2">2 秒</option></select>
+    <input id="endText" type="text" maxlength="40" placeholder="結尾文字（可以不填）" aria-label="結尾文字" style="flex:1;min-width:160px">
+  </div>
   <canvas id="strip" width="1056" height="112" aria-label="整首歌的片段分配"></canvas>
   <div class="legend"><span><i style="background:var(--down)"></i>一拍</span><span><i style="background:var(--beat)"></i>兩拍</span><span><i style="background:var(--sect)"></i>一小節以上</span><span><i style="background:var(--muted)"></i>沒有拍子的段落</span></div>
   <p class="muted">自動：大聲的段落每拍換、一般段落兩拍換、安靜的段落一小節換。照片另外受「最多停」限制；個別片段在清單裡指定了拍數的話，以那個為準。</p>
@@ -213,7 +241,7 @@ progress{width:100%;height:10px}
 <section aria-labelledby="h-prev">
   <h2 id="h-prev"><span class="n">4</span>預覽</h2>
   <div class="row" id="pvSongs" role="group" aria-label="用哪首歌預覽"></div>
-  <div id="stageSlot" aria-hidden="true"></div><div id="stage"><canvas id="pv" width="360" height="640"></canvas><video id="pvVid" playsinline muted preload="auto" hidden></video><div id="stMsg" hidden></div><div class="mini"><button id="miniPlay" type="button" aria-label="播放或停止">▶</button><button id="miniUp" type="button" aria-label="回到預覽">⤢</button><button id="miniX" type="button" aria-label="關掉小視窗">✕</button></div></div>
+  <div id="stageSlot" aria-hidden="true"></div><div id="stage"><canvas id="pv" width="360" height="640"></canvas><video id="pvVid" playsinline muted preload="auto" hidden></video><div id="endFade"></div><div id="endTxt"></div><div id="stMsg" hidden></div><div class="mini"><button id="miniPlay" type="button" aria-label="播放或停止">▶</button><button id="miniUp" type="button" aria-label="回到預覽">⤢</button><button id="miniX" type="button" aria-label="關掉小視窗">✕</button></div></div>
   <div class="row">
     <button id="btnPlay" type="button" disabled>播放</button>
     <span id="pvTime" class="muted" style="font-variant-numeric:tabular-nums">0:00.0</span>
@@ -293,8 +321,14 @@ progress{width:100%;height:10px}
 "use strict";
 const $ = id => document.getElementById(id);
 const FPS = 30;
-const PRESETS = []; // song-specific grids are not shipped publicly; imported analysis is used instead
-
+const PRESETS = [ 
+  {name:'', dur:227.58, bpm:144, segs:[{t0:23.419, end:196.75}]},
+  {name:'', dur:239.10, bpm:131, segs:[{t0:23.047, end:202.59}]},
+  {name:'', dur:172.55, bpm:127, segs:[{t0:0.327, end:163.79}]},
+  {name:'', dur:170.08, bpm:127, segs:[{t0:0.240, end:165.70}]}, 
+  {name:'', dur:188.01, bpm:125, segs:[{t0:0.206, end:185.05}]},
+  {name:'', dur:208.14, bpm:155, segs:[{t0:6.101, end:155.40},{t0:163.276, end:201.10}]},
+];
 const S = { audio:null, grid:null, clips:[], slots:[], need:0, density:'auto', fill:'stop', seq:0 };
 const mem=(()=>{ try{ return JSON.parse(localStorage.getItem('rk:all')||'{}')||{}; }catch(e){ return {}; } })();
 const store = { get(k,d){ if(k in mem) return mem[k]; try{ const v=localStorage.getItem('rk:'+k); return v?JSON.parse(v):d; }catch(e){ return d; } },
@@ -307,12 +341,12 @@ async function cloudInit(){ try{ for(let i=0;i<12&&!(window.claude&&window.claud
 function cloudDirty(){ if(!Cloud.ok||!Cloud.loaded) return; Cloud.dirty=true; clearTimeout(Cloud.t); Cloud.t=setTimeout(cloudFlush,1000); showSync(); }
 /* several pages can be open at once (phone app, Safari, computer). The cloud keeps one settings file, so each save merges:
    what this page changed since it last synced wins, everything else keeps the newer cloud value (names typed elsewhere are not wiped). */
-const MAPK=new Set(['notes','clipOpts','names','songs']); const J=v=>JSON.stringify(v===undefined?null:v);
+const MAPK=new Set(['notes','clipOpts','names','songs','groups']); const J=v=>JSON.stringify(v===undefined?null:v);
 function memMerge(remote){ const base=Cloud.base||{}, out={}; const keys=new Set([...Object.keys(remote),...Object.keys(mem),...Object.keys(base)]);
   for(const k of keys){ if(MAPK.has(k)){ const l=mem[k]||{}, b=base[k]||{}, r=remote[k]||{}, o={}; for(const e of new Set([...Object.keys(l),...Object.keys(b),...Object.keys(r)])){ const v=J(l[e])!==J(b[e])?l[e]:r[e]; if(v!==undefined&&v!==null) o[e]=JSON.parse(JSON.stringify(v)); } out[k]=o; }
     else { const v=J(mem[k])!==J(base[k])?mem[k]:(k in remote?remote[k]:mem[k]); if(v!==undefined) out[k]=JSON.parse(JSON.stringify(v)); } }
   return out; }
-function memAdopt(m){ const before=J(mem.notes); for(const k of Object.keys(mem)) if(!(k in m)) delete mem[k]; for(const k in m) mem[k]=m[k]; Cloud.base=JSON.parse(JSON.stringify(m)); try{ localStorage.setItem('rk:all',JSON.stringify(mem)); }catch(e){} if(J(mem.notes)!==before) scheduleRefresh(); }
+function memAdopt(m){ const before=J(mem.notes), beforeG=J(mem.groups), beforeE=J(mem.ending); for(const k of Object.keys(mem)) if(!(k in m)) delete mem[k]; for(const k in m) mem[k]=m[k]; Cloud.base=JSON.parse(JSON.stringify(m)); try{ localStorage.setItem('rk:all',JSON.stringify(mem)); }catch(e){} if(J(mem.notes)!==before||J(mem.groups)!==beforeG||J(mem.ending)!==beforeE) scheduleRefresh(); }
 async function cloudPull(){ if(!Cloud.ok||!Cloud.loaded||Cloud.saving||Cloud.dirty||window.__noteEd) return; try{ const st=await Cloud.db.doc('kd/state').get(); const r=st&&st.exists&&st.data()&&st.data().mem; if(r&&!Cloud.dirty&&!Cloud.saving) memAdopt(memMerge(r)); }catch(e){} }
 setInterval(cloudPull,20000); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') cloudPull(); });
 async function cloudFlush(){ if(!Cloud.ok||!Cloud.loaded||Cloud.saving||!Cloud.dirty) return; Cloud.saving=true; Cloud.dirty=false; showSync();
@@ -414,8 +448,30 @@ function barEnergy(grid, ft){ // mean loudness per bar, relative to the 75th per
 }
 
 /* ---------- slots ---------- */
+/* ---------- split screens: a group is 2-4 clips shown together in one layout; its clips stay next to each other in the list ---------- */
+const LAYS={v2:{t:'上下 2 格',r:[[0,0,1,.5],[0,.5,1,.5]]},h2:{t:'左右 2 格',r:[[0,0,.5,1],[.5,0,.5,1]]},v3:{t:'上下 3 格',r:[[0,0,1,1/3],[0,1/3,1,1/3],[0,2/3,1,1/3]]},t3:{t:'上 1 下 2',r:[[0,0,1,.5],[0,.5,.5,.5],[.5,.5,.5,.5]]},g4:{t:'田字 4 格',r:[[0,0,.5,.5],[.5,0,.5,.5],[0,.5,.5,.5],[.5,.5,.5,.5]]},v4:{t:'上下 4 格',r:[[0,0,1,.25],[0,.25,1,.25],[0,.5,1,.25],[0,.75,1,.25]]}};
+const LAYFOR={2:['v2','h2'],3:['v3','t3'],4:['g4','v4']};
+const G={byKey:new Map()}; const ENDTXT=2.5;
+function layOf(gi){ const n=gi.members.length, ok=LAYFOR[n]||[]; return ok.includes(gi.g.lay)?gi.g.lay:ok[0]; }
+function normGroups(){ const gs=store.get('groups',{}); G.byKey=new Map(); const here=new Map(S.clips.map(c=>[c.key,c]));
+  for(const [gid,g] of Object.entries(gs)){ if(!g||!Array.isArray(g.keys)) continue; const m=[]; for(const k of g.keys){ const c=here.get(k); if(c&&!G.byKey.has(k)&&m.length<4) m.push(c); } if(m.length<2) continue; const gi={gid,g,members:m}; m.forEach(c=>G.byKey.set(c.key,gi)); }
+  if(!G.byKey.size) return; const out=[], done=new Set(); for(const c of S.clips){ const gi=G.byKey.get(c.key); if(!gi){ out.push(c); continue; } if(done.has(gi.gid)) continue; done.add(gi.gid); out.push(...gi.members); }
+  if(out.length===S.clips.length&&out.some((c,i)=>c!==S.clips[i])) S.clips.splice(0,S.clips.length,...out); }
+function grpBeats(gi){ const g=gi.g, n=gi.members.length; if(g.beats) return g.beats; if((g.fill||'beat')==='beat') return n; return S.density==='auto'?2:Math.max(1,+S.density||1); }
+function cellStep(s){ const n=s.cells.length, p=S.grid?60/S.grid.bpm:0.5; return Math.min(p,(s.t1-s.t0)/n); }
+function cellsAt(s,t){ const n=s.cells.length; if(s.fill!=='beat') return n; return Math.max(1,Math.min(n,Math.floor((t-s.t0)/cellStep(s)+1e-6)+1)); }
+function cellT0(s,k){ return s.fill!=='beat'?s.t0:s.t0+k*cellStep(s); }
+function cellWant(s,k,t){ const c=s.cells[k], a=cellT0(s,k); return inPoint(c,s.t1-a)+Math.max(0,t-a)*(c.speed||1); }
+function cellRect(r,W,H){ const x=Math.round(r[0]*W), y=Math.round(r[1]*H); return [x,y,Math.round((r[0]+r[2])*W)-x,Math.round((r[1]+r[3])*H)-y]; }
+function drawCell(ctx,src,sw,sh,x,y,w,h){ if(!sw||!sh){ ctx.fillStyle='#000'; ctx.fillRect(x,y,w,h); return; } const k=Math.max(w/sw,h/sh), dw=sw*k, dh=sh*k; ctx.save(); ctx.beginPath(); ctx.rect(x,y,w,h); ctx.clip(); ctx.drawImage(src,x+(w-dw)/2,y+(h-dh)/2,dw,dh); ctx.restore(); }
+function spdOf(s,c){ return (s&&s.end&&s.clip===c&&s.spd)||c.speed||1; }
+function startOf(s,c,len){ return (s&&s.end&&s.clip===c&&s.in0!=null)?s.in0:inPoint(c,len); }
+function slotPre(sl){ return !sl.cells&&!sl.end; }
+function endAlpha(t){ const L=S.slots[S.slots.length-1]; let a=0, ta=0; if(L&&L.end){ const e1=L.t1; if(t>=e1-1e-6) a=1; else if(S.endFade&&t>e1-S.endFade) a=(t-(e1-S.endFade))/S.endFade; if(S.endText&&t>=e1) ta=Math.min(1,(t-e1)/0.6); } return [Math.max(0,Math.min(1,a)),ta]; }
+function endFx(t){ const f=$('endFade'), x=$('endTxt'); if(!f) return; const [a,ta]=endAlpha(t); const as=String(+a.toFixed(3)), ts=String(+ta.toFixed(3)); if(f.style.opacity!==as) f.style.opacity=as; if(x.style.opacity!==ts) x.style.opacity=ts; if(x.textContent!==S.endText) x.textContent=S.endText||''; }
+function drawEnd(ctx,W,H,t){ const [a,ta]=endAlpha(t); if(a>0){ ctx.fillStyle='rgba(0,0,0,'+a+')'; ctx.fillRect(0,0,W,H); } if(ta>0&&S.endText){ ctx.save(); ctx.globalAlpha=ta; ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font=Math.round(H*0.032)+'px "Noto Serif TC","Songti TC","Times New Roman",serif'; ctx.fillText(S.endText,W/2,H/2); ctx.restore(); } }
 function buildSlots(){
-  const g=S.grid, a=S.audio; S.slots=[]; S.need=0; if(!g||!a) return;
+  const g=S.grid, a=S.audio; S.slots=[]; S.need=0; S.endFade=0; S.endText=''; S.endTail=0; normGroups(); if(!g||!a) return;
   const p=60/g.bpm, pieces=[]; let cursor=0;
   // stretches without a beat become "gap" pieces; a stretch too short to be worth its own clip is absorbed by its neighbour instead
   const addGap=(x,y)=>{ const len=y-x; if(len<=0.01) return false; if(len<Math.max(0.7,p*1.5)) return true; pieces.push({gap:true,a:x,b:y,chunk:len/Math.ceil(len/2.5)}); return false; };
@@ -423,22 +479,31 @@ function buildSlots(){
     const nb=Math.max(1,Math.floor((sg.end-t0)/p+0.5)); pieces.push({seg:si,t0,nb,from}); cursor=t0+nb*p; });
   if(addGap(cursor,a.dur)){ const last=pieces[pieces.length-1]; if(last&&!last.gap) last.tail=a.dur; }
   const den=S.density, energy=g.energy||[]; let ci=0; const N=S.clips.length; let ended=false;
-  const next=()=>{ if(ci<N) return S.clips[ci++]; if(S.fill==='loop'&&N){ return S.clips[(ci++)%N]; } ci++; return null; };
-  const push=(c,t0,t1,kind)=>{ S.need++; if(ended) return; if(!c){ ended=true; return; } S.slots.push({clip:c,t0,t1,kind}); };
+  const next=()=>{ let c=null; if(ci<N) c=S.clips[ci]; else if(S.fill==='loop'&&N) c=S.clips[ci%N]; else { ci++; return null; } const gi=G.byKey.get(c.key); ci+=(gi&&gi.members[0]===c)?gi.members.length:1; return c; };
+  const gOf=c=>{ const gi=c&&G.byKey.get(c.key); return gi&&gi.members[0]===c?gi:null; };
+  const push=(c,t0,t1,kind)=>{ S.need++; if(ended) return; if(!c){ ended=true; return; } const sl={clip:c,t0,t1,kind}, gi=gOf(c); if(gi){ sl.cells=gi.members; sl.lay=layOf(gi); sl.fill=gi.g.fill||'beat'; sl.gid=gi.gid; } S.slots.push(sl); };
   const wholeSec=c=>(c.type==='video'&&c.dur)?Math.max(0.2,(Math.min(c.out??c.dur,c.dur)-Math.min(c.inp||0,c.dur))/(c.speed||1)):4*p;
   let pi=0, pos=null, guard=0;
   while(pi<pieces.length&&guard++<20000){ const pc=pieces[pi]; if(pos==null) pos=pc.gap?pc.a:0; const c=next();
-    if(pc.gap){ const want=c&&c.beats?(c.beats===-1?wholeSec(c):c.beats*p):(c&&c.type==='photo'&&S.pmax&&S.pmax*p<pc.chunk?S.pmax*p:0);       // a length the user asked for is honoured here too
+    const gi=gOf(c), gL=gi?grpBeats(gi):0;
+    if(pc.gap){ const want=gL?gL*p:c&&c.beats?(c.beats===-1?wholeSec(c):c.beats*p):(c&&c.type==='photo'&&S.pmax&&S.pmax*p<pc.chunk?S.pmax*p:0);       // a length the user asked for is honoured here too
       if(!want){ let end=pos+pc.chunk; if(pc.b-end<0.3) end=pc.b; push(c,pos,end,'free'); if(end>=pc.b-1e-6){ pi++; pos=null; } else pos=end; continue; }
       const end=pos+want; if(end<pc.b-0.3){ push(c,pos,end,'free'); pos=end; continue; }
       const nx=pieces[pi+1]; if(nx&&!nx.gap){ const k=Math.min(nx.nb,Math.max(0,Math.floor((end-nx.t0)/p+0.03))); push(c,pos,k?nx.t0+k*p:pc.b,'bar'); pi++; pos=k; if(k>=nx.nb){ pi++; pos=null; } }   // runs on into the song: stop on a beat
       else { push(c,pos,pc.b,'free'); pi++; pos=null; } continue; }
     const i=pos; let L;
-    if(c&&c.beats===-1) L=Math.max(1,Math.floor(wholeSec(c)/p+0.03)); else if(c&&c.beats) L=c.beats; else { L=den==='auto'?((energy[pc.seg]||[])[Math.floor(i/4)]||2):+den; if(c&&c.type==='photo'&&S.pmax) L=Math.min(L,S.pmax); if(L===2&&i%2) L=1; if(L>=8&&i%8) L=8-(i%8); else if(L===4&&i%4) L=4-(i%4); if(c&&c.type==='video'&&c.dur&&c.inp!=null){ const avail=(Math.min(c.out??c.dur,c.dur)-c.inp)/(c.speed||1); L=Math.min(L,Math.max(1,Math.floor(avail/p+0.03))); } }
+    if(gL) L=gL; else if(c&&c.beats===-1) L=Math.max(1,Math.floor(wholeSec(c)/p+0.03)); else if(c&&c.beats) L=c.beats; else { L=den==='auto'?((energy[pc.seg]||[])[Math.floor(i/4)]||2):+den; if(c&&c.type==='photo'&&S.pmax) L=Math.min(L,S.pmax); if(L===2&&i%2) L=1; if(L>=8&&i%8) L=8-(i%8); else if(L===4&&i%4) L=4-(i%4); if(c&&c.type==='video'&&c.dur&&c.inp!=null){ const avail=(Math.min(c.out??c.dur,c.dur)-c.inp)/(c.speed||1); L=Math.min(L,Math.max(1,Math.floor(avail/p+0.03))); } }
     L=Math.min(L,pc.nb-i); const a0=(i===0&&pc.from<pc.t0)?pc.from:pc.t0+i*p, e=(i+L>=pc.nb&&pc.tail)?pc.tail:pc.t0+(i+L)*p;
     push(c,a0,e,L>=4?'bar':L===2?'two':'one'); pos=i+L; if(pos>=pc.nb){ pi++; pos=null; } }
   S.endT = S.slots.length ? S.slots[S.slots.length-1].t1 : 0;
-  S.clips.forEach(c=>c.slot=null); S.slots.forEach((s,i)=>{ if(s.clip.slot==null) s.clip.slot=i; });
+  // ending: the last clip stays on screen, fades to black, then an optional line of text on black
+  const E=store.get('ending',null);
+  if(E&&E.on&&S.slots.length){ const D=a.dur, txt=String(E.text||'').trim(), T=txt?ENDTXT:0, H=Math.max(1,+E.hold||7);
+    while(S.slots.length>1&&S.slots[S.slots.length-1].t0+Math.min(H,3)+T>D) S.slots.pop();
+    const L=S.slots[S.slots.length-1], h=Math.max(0.8,Math.min(H,D-T-L.t0)); L.t1=L.t0+h; L.end=true;
+    const c=L.clip; if(!L.cells&&c.type==='video'&&c.dur){ const sp=c.speed||1, st=inPoint(c,h), avail=Math.min(c.out??c.dur,c.dur)-st; L.in0=st; L.spd=Math.max(0.5,Math.min(sp,avail/h)); }
+    S.endFade=Math.min(Math.max(0.3,+E.fade||1),h); S.endText=txt; S.endTail=T; S.endT=L.t1+T; }
+  S.clips.forEach(c=>c.slot=null); S.slots.forEach((s,i)=>{ if(s.clip.slot==null) s.clip.slot=i; if(s.cells) for(const x of s.cells) if(x.slot==null) x.slot=i; });
 }
 function slotAt(t){ const sl=S.slots; let lo=0, hi=sl.length-1; if(!sl.length||t>=sl[hi].t1) return -1; while(lo<hi){ const m=(lo+hi)>>1; if(sl[m].t1<=t) lo=m+1; else hi=m; } return t>=sl[lo].t0-1e-6?lo:-1; }
 function inPoint(c, len){ if(c.type!=='video') return 0; const room=Math.max(0,(c.dur||0)-len*(c.speed||1)); if(c.inp!=null) return Math.min(c.inp,room); const b=bestStart(c,len*(c.speed||1)); return b!=null?Math.min(b,room):room/2; }
@@ -471,7 +536,7 @@ S.songs=[];
 function decodeFile(f){ return new Promise(async (res,rej)=>{ try{ const ab=await f.arrayBuffer(); const p=ac().decodeAudioData(ab,res,rej); if(p&&p.then) p.then(res,rej); }catch(e){ rej(e); } }); }
 function makeGrid(song,an){ const fresh=store.get('auto:'+song.key,false), pre=fresh?null:PRESETS.find(p=>Math.abs(p.dur-song.dur)<0.4&&Math.abs(p.bpm-an.bpm)<1.5), saved=store.get('grid:'+song.key,null);
   const grid = saved ? {...saved, src:'saved'} : pre ? {bpm:pre.bpm, segs:pre.segs.map(x=>({...x})), src:'preset', label:pre.name} : {bpm:an.bpm, segs:an.segs, src:'auto'};
-  grid.ft=an.ft; grid.energy=barEnergy(grid,an.ft); song.grid=grid; if(pre) song.label=pre.name; }
+  grid.ft=an.ft; grid.energy=barEnergy(grid,an.ft); song.grid=grid; if(pre&&pre.name) song.label=pre.name; }
 
 /* the cloud's file check takes pictures, video, PDF, fonts and text but no music files (an m4a was refused on 2026-12-22), so a song stays on the device it was added on */
 async function keepSongHere(song){ const f=song.file; if(!f) return; song.kept=null; try{ const buf=await f.arrayBuffer(); const type=aType(f,f.name||song.name||song.label); const ok=await cachePut({key:'song:'+song.key,buf,type,name:f.name||song.name||song.label,label:song.label,dur:song.dur,code:'device'});
@@ -676,7 +741,7 @@ function persistNames(){ const nm=store.get('names',{}); let ch=false; for(const
 function missingKeys(){ const here=new Set(S.clips.map(c=>c.key)); return store.get('order',[]).filter(k=>!here.has(k)); }
 function noteOf(k){ return (store.get('notes',{})[k])||''; }
 function setNote(k,v){ const nm=Object.assign({},store.get('notes',{})); v=(v||'').replace(/\s+/g,' ').trim().slice(0,60); if(v) nm[k]=v; else delete nm[k]; store.set('notes',nm); }
-function editNote(c,box){ const inp=Object.assign(document.createElement('input'),{type:'text',value:noteOf(c.key),maxLength:60,placeholder:'例如：海邊跳起來那段',className:'noteIn'}); inp.setAttribute('aria-label','片段名稱或備註'); let done=false; window.__noteEd=true; const fin=save=>{ if(done) return; done=true; window.__noteEd=false; if(save) setNote(c.key,inp.value); refresh(); }; inp.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); fin(true); } else if(e.key==='Escape'){ fin(false); } }; inp.onblur=()=>fin(true); box.textContent=''; box.append(inp); inp.focus(); inp.select(); }
+function editNote(c,box){ const inp=Object.assign(document.createElement('input'),{type:'text',value:noteOf(c.key),maxLength:60,placeholder:'例如：海邊跳起來那段',className:'noteIn'}); inp.setAttribute('aria-label','片段名稱或備註'); let done=false; window.__noteEd=true; const fin=save=>{ if(done) return; done=true; window.__noteEd=false; if(renderList.cache) renderList.cache.delete(c.id); if(save) setNote(c.key,inp.value); refresh(); }; inp.onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); fin(true); } else if(e.key==='Escape'){ fin(false); } }; inp.onblur=()=>fin(true); box.textContent=''; box.append(inp); inp.focus(); inp.select(); }
 function keyLabel(k){ const v=store.get('names',{})[k]; return v?{name:v.slice(2)+(k.includes('#')?'（複本 '+k.split('#')[1]+'）':''),video:v[0]==='v'}:{name:k.split('|')[0].toUpperCase(),video:null}; }
 function persistOrder(){ if(!S.clips.length) return; persistNames(); const prev=store.get('order',[]), cur=S.clips.map(c=>c.key), here=new Set(cur), out=[]; let i=0; missing=0;
   for(const k of prev){ if(here.has(k)){ if(i<cur.length) out.push(cur[i++]); } else { out.push(k); missing++; } }
@@ -687,7 +752,7 @@ function makeCopy(src,key,file){ const o=(store.get('clipOpts',{})[key])||null; 
     beats:o?o.beats||0:src.beats,inp:o?o.inp??null:src.inp,out:o?o.out??null:src.out,speed:o?o.spd||1:src.speed||1,snd:o?!!o.snd:!!src.snd,tf:o?o.tf||null:(src.tf?{...src.tf}:null)}; if(WK&&src.idb&&c.type==='video'){ c.idb=true; c.url=src.url; if(!(src.asset||src.srcAsset)) memUrl(c); } return c; }
 async function duplicateClip(src){ let f; try{ f=await fileOf(src); }catch(e){ return; } const c=makeCopy(src,copyKey(src.key),f); if(noteOf(src.key)) setNote(c.key,noteOf(src.key)); S.clips.splice(S.clips.indexOf(src)+1,0,c); thumbQ.push(c); saveClipOpts(); refresh(); pumpThumbs(); }
 function fillCopies(key,src,file){ const here=new Set(S.clips.map(c=>c.key)); let made=0; for(const k of store.get('order',[])){ if(k.startsWith(key+'#')&&!here.has(k)){ const c=makeCopy(src,k,file); c.ready=false; c.trimmed=false; S.clips.push(c); thumbQ.push(c); here.add(k); made++; } } return made; }
-function moveClip(from,to){ to=Math.max(0,Math.min(S.clips.length-1,to)); if(from===to) return; const c=S.clips.splice(from,1)[0]; c.isNew=false; S.clips.splice(to,0,c); refresh(); const el=document.querySelector('[data-id="'+c.id+'"]'); el&&el.scrollIntoView({block:'nearest'}); }
+function moveClip(from,to){ to=Math.max(0,Math.min(S.clips.length-1,to)); if(from===to) return; const gi=S.clips[from]&&G.byKey.get(S.clips[from].key); if(gi){ const [f,n]=blockAt(from); moveBlock(f,n,to>f?Math.max(0,to-n+1):to); return; } const c=S.clips.splice(from,1)[0]; c.isNew=false; S.clips.splice(to,0,c); refresh(); const el=document.querySelector('[data-id="'+c.id+'"]'); el&&el.scrollIntoView({block:'nearest'}); }
 async function pumpThumbs(){ if(thumbBusy) return; thumbBusy=true;
   while(thumbQ.length){ const c=thumbQ.shift(); if(!S.clips.includes(c)) continue; const cv=document.createElement('canvas'); cv.width=88; cv.height=116; const x=cv.getContext('2d');
     try{ if(c.type==='photo'){ let b; try{ b=await createImageBitmap(c.file,{resizeHeight:160}); }catch(e){ b=await createImageBitmap(c.file); } drawFit(x,b,b.width,b.height,88,116); b.close&&b.close(); }
@@ -711,57 +776,76 @@ function nowSlotClip(){ const k=slotAt($('player').currentTime||0); return k>=0?
 let markI=-1; function markNow(i){ if(i===markI) return; markI=i; const list=$('list'); const old=list.querySelector('.clip.now'); if(old) old.classList.remove('now'); const s=i>=0?S.slots[i]:null; if(!s) return; const row=list.querySelector('[data-id="'+s.clip.id+'"]'); if(!row) return; if(s.clip.slot===i) row.classList.add('now'); if(playing&&!Drag.on){ const lt=list.scrollTop, top=row.offsetTop-list.offsetTop; if(top<lt||top+row.offsetHeight>lt+list.clientHeight) list.scrollTo({top:Math.max(0,top-list.clientHeight/3),behavior:'smooth'}); } }
 function jumpTo(c){ if(c.slot==null||!S.slots[c.slot]) return; const was=playing; if(was) stopPlay(); { const sl=S.slots[c.slot]; seekTo(sl.t0+Math.min(0.03,(sl.t1-sl.t0)/3)); } markNow(c.slot); dockCheck(true); if(was) startPlay(); }
 const Drag={on:false};
-function dragStart(ev,i,row){ if(ev.button>0) return; ev.preventDefault(); const list=$('list'); const rows=[...list.querySelectorAll('.clip[data-id]')]; Drag.on=true; Drag.from=i; Drag.to=i; Drag.row=row; Drag.y=ev.clientY; row.classList.add('dragging'); const line=document.createElement('div'); line.className='dropline'; Drag.line=line; const tgt=ev.currentTarget; try{ tgt.setPointerCapture(ev.pointerId); }catch(e){}
+function dragStart(ev,i,row,count){ count=count||1; if(ev.button>0) return; ev.preventDefault(); const list=$('list'); const rows=[...list.querySelectorAll('.clip[data-id]')]; Drag.on=true; Drag.from=i; Drag.to=i; Drag.row=row; Drag.y=ev.clientY; row.classList.add('dragging'); const line=document.createElement('div'); line.className='dropline'; Drag.line=line; const tgt=ev.currentTarget; try{ tgt.setPointerCapture(ev.pointerId); }catch(e){}
   const ids=rows.map(r=>r.dataset.id); const idxOf=id=>S.clips.findIndex(c=>String(c.id)===id);
-  const place=y=>{ let to=S.clips.length-1, before=null; for(const r of rows){ const b=r.getBoundingClientRect(); if(y<b.top+b.height/2){ before=r; to=idxOf(r.dataset.id); if(to>Drag.from) to--; break; } } const last=rows[rows.length-1]; line.style.top=((before?before.offsetTop:(last.offsetTop+last.offsetHeight+6))-4)+'px'; if(!line.parentNode) list.append(line); Drag.to=Math.max(0,to); };
+  const place=y=>{ let to=S.clips.length-count, before=null; for(const r of rows){ const b=r.getBoundingClientRect(); if(y<b.top+b.height/2){ before=r; to=idxOf(r.dataset.id); { const [bf]=blockAt(to); if(bf!==to&&G.byKey.get(S.clips[to].key)!==G.byKey.get(S.clips[Drag.from].key)){ to=bf; before=rows.find(x=>x.dataset.id===String(S.clips[bf].id))||before; } } if(to>Drag.from) to-=count; break; } } const last=rows[rows.length-1]; line.style.top=((before?before.offsetTop:(last.offsetTop+last.offsetHeight+6))-4)+'px'; if(!line.parentNode) list.append(line); Drag.to=Math.max(0,to); };
   let raf=0, lastY=ev.clientY; const edge=()=>{ if(!Drag.on) return; const b=list.getBoundingClientRect(); const d=lastY<b.top+40?-(b.top+40-lastY):lastY>b.bottom-40?(lastY-(b.bottom-40)):0; if(d){ list.scrollTop+=Math.max(-24,Math.min(24,d/2)); place(lastY); } raf=requestAnimationFrame(edge); }; raf=requestAnimationFrame(edge);
-  const mv=e=>{ lastY=e.clientY; place(e.clientY); }; const up=()=>{ tgt.removeEventListener('pointermove',mv); tgt.removeEventListener('pointerup',up); tgt.removeEventListener('pointercancel',up); cancelAnimationFrame(raf); Drag.on=false; row.classList.remove('dragging'); line.remove(); if(Drag.to!==Drag.from) moveClip(Drag.from,Drag.to); };
+  const mv=e=>{ lastY=e.clientY; place(e.clientY); }; const up=()=>{ tgt.removeEventListener('pointermove',mv); tgt.removeEventListener('pointerup',up); tgt.removeEventListener('pointercancel',up); cancelAnimationFrame(raf); Drag.on=false; row.classList.remove('dragging'); line.remove(); if(Drag.to!==Drag.from){ if(count>1) moveBlock(Drag.from,count,Drag.to); else moveClip(Drag.from,Drag.to); } };
   tgt.addEventListener('pointermove',mv); tgt.addEventListener('pointerup',up); tgt.addEventListener('pointercancel',up); place(ev.clientY); }
 const LT={on:false,pending:false}; // a finger is on the list: don't rebuild it under the finger (the tap would be lost)
 $('list').addEventListener('pointerdown',()=>{ LT.on=true; },true);
 const ltUp=()=>{ if(!LT.on) return; LT.on=false; if(LT.pending){ LT.pending=false; setTimeout(renderList,0); } }; addEventListener('pointerup',()=>setTimeout(ltUp,0),true); addEventListener('pointercancel',()=>setTimeout(ltUp,0),true);
+function selMark(el,c){ const a=SEL.on, b=a&&SEL.keys.includes(c.key); if(el.classList.contains('selmode')!==a) el.classList.toggle('selmode',a); if(el.classList.contains('sel')!==b) el.classList.toggle('sel',b); }
 function renderList(){ if(window.__noteEd&&!document.querySelector('.noteIn')) window.__noteEd=false; if(window.__noteEd||Drag.on) return; if(LT.on){ LT.pending=true; return; }
-  const list=$('list'), keepScroll=list.scrollTop; list.textContent='';
+  const list=$('list'), keepScroll=list.scrollTop; const RC=renderList.cache||(renderList.cache=new Map()), nodes=[], used=new Set(); // rows whose content did not change are kept as they are
   const byKey=new Map(S.clips.map((c,i)=>[c.key,i])), saved=store.get('order',[]), plan=[]; const seen=new Set();
   for(const k of saved){ if(byKey.has(k)){ plan.push(byKey.get(k)); seen.add(k); } else plan.push(k); } S.clips.forEach((c,i)=>{ if(!seen.has(c.key)) plan.push(i); });
   const ghost=k=>{ const L=keyLabel(k), row=document.createElement('div'); row.className='clip gone'; const ph=Object.assign(document.createElement('div'),{className:'ph'}); const meta=document.createElement('div'); meta.className='meta';
     meta.innerHTML='<div class="name"></div><div class="when"><span class="pill warn">不在這裡</span> '+(L.video===false?'照片':'影片')+'沒有存到，從相簿重選就會回到這個位置</div>'; meta.querySelector('.name').textContent=(noteOf(k)?noteOf(k)+' · ':'')+L.name;
     const ctl=document.createElement('div'); ctl.className='ctl'; const rm=Object.assign(document.createElement('button'),{type:'button',textContent:'不用了，移除'}); rm.onclick=()=>{ forgetKey(k); refresh(); }; ctl.append(rm); row.append(ph,meta,ctl); return row; };
-  plan.forEach(it=>{ if(typeof it==='string'){ list.append(ghost(it)); return; } const c=S.clips[it], i=it; const s=c.slot!=null?S.slots[c.slot]:null; const row=document.createElement('div'); row.className='clip'+(s?'':' unused'); row.dataset.id=c.id;
+  const grpHead=gi=>{ const f0=gi.members[0], gix=()=>S.clips.indexOf(f0); const h=document.createElement('div'); h.className='grpHead'; const s=gi.members[0].slot!=null?S.slots[gi.members[0].slot]:null; const n=gi.members.length, g=gi.g;
+    const t=Object.assign(document.createElement('b'),{textContent:'拼貼 '+n+' 格'}); const w=Object.assign(document.createElement('span'),{className:'muted',textContent:s&&s.cells?fmt(s.t0)+' – '+fmt(s.t1):(S.grid?'沒排到':'')});
+    const ly=document.createElement('select'); ly.setAttribute('aria-label','拼貼版型'); for(const k of LAYFOR[n]||[]) ly.add(new Option(LAYS[k].t,k)); ly.value=layOf(gi); ly.onchange=()=>grpEdit(gi.gid,x=>{ x.lay=ly.value; });
+    const fl=document.createElement('select'); fl.setAttribute('aria-label','格子怎麼出現'); fl.add(new Option('一拍冒出一格','beat')); fl.add(new Option('一起出現','all')); fl.value=g.fill||'beat'; fl.onchange=()=>grpEdit(gi.gid,x=>{ x.fill=fl.value; });
+    const ln=document.createElement('select'); ln.setAttribute('aria-label','這組拼貼佔幾拍'); ln.add(new Option('自動（'+grpBeats({g:{...g,beats:0},members:gi.members})+' 拍）','0')); for(const v of [1,2,3,4,6,8]) ln.add(new Option(v+' 拍',String(v))); ln.value=String(g.beats||0); ln.onchange=()=>grpEdit(gi.gid,x=>{ x.beats=+ln.value; });
+    const up=Object.assign(document.createElement('button'),{type:'button',textContent:'▲'}); up.setAttribute('aria-label','整組往前移'); up.onclick=()=>stepBlock(gix(),-1);
+    const dn=Object.assign(document.createElement('button'),{type:'button',textContent:'▼'}); dn.setAttribute('aria-label','整組往後移'); dn.onclick=()=>stepBlock(gix(),1);
+    const un=Object.assign(document.createElement('button'),{type:'button',textContent:'拆開'}); un.setAttribute('aria-label','拆開這組拼貼'); un.onclick=()=>grpEdit(gi.gid,(x,gs)=>{ delete gs[gi.gid]; });
+    const gp=Object.assign(document.createElement('button'),{type:'button',textContent:'⠿',className:'grip'}); gp.setAttribute('aria-label','按住拖曳整組換位置'); gp.addEventListener('pointerdown',ev=>dragStart(ev,gix(),h,n));
+    h.append(gp,t,w,ly,fl,ln,up,dn,un); h._up=up; h._dn=dn; h._w=w; return h; };
+  plan.forEach(it=>{ if(typeof it==='string'){ nodes.push(ghost(it)); return; } const c=S.clips[it], i=it; const gi=G.byKey.get(c.key), gk=gi?gi.members.indexOf(c):-1;
+    if(gk===0){ const hs0=gi.members[0].slot!=null?S.slots[gi.members[0].slot]:null, hsig=[gi.members.map(x=>x.key).join(','),JSON.stringify(gi.g),layOf(gi),S.density,!!S.grid].join('|'), hk='h'+gi.gid, hc=RC.get(hk); used.add(hk); let el; if(hc&&hc.sig===hsig) el=hc.el; else { el=grpHead(gi); RC.set(hk,{sig:hsig,el}); } el._up.disabled=i===0; el._dn.disabled=i+gi.members.length>=S.clips.length; { const tx=hs0&&hs0.cells?fmt(hs0.t0)+' – '+fmt(hs0.t1):(S.grid?'沒排到':''); if(el._w.textContent!==tx) el._w.textContent=tx; } nodes.push(el); }
+    const s=c.slot!=null?S.slots[c.slot]:null; const al0=gi?'':autoLine(c), tp0=gi?null:tipFor(c);
+    const whenT=c.bad?'<span class="err">讀不了這個檔案</span>':gi?'第 '+(gk+1)+' 格'+(s&&s.cells&&s.fill==='beat'?'，'+fmt(cellT0(s,gk))+' 出現':''):s?fmt(s.t0)+' – '+fmt(s.t1)+'（'+(s.t1-s.t0).toFixed(2)+' 秒）':(S.grid?'沒排到':'');
+    const sig=[!!s,c.name,c.key,noteOf(c.key),c.isNew,c.tooBig,c.stored,c.saving,waitsChoice(c),c.snd,c.speed,c.date,c.type,c.trimmed,c.dur,c.bad,c.beats,c.thumb?1:0,al0,tp0?tp0.html+'|'+tp0.info:'',c.savedWhole,gi?gi.gid+':'+gk+':'+gi.members.length:'',S.keep,!!S.grid,motOf(c)?1:0,c.dur>KEEP_MAX].join('|');
+    used.add(c.id); { const rc=RC.get(c.id); if(rc&&rc.sig===sig){ const el=rc.el; if(rc.wt!==whenT){ rc.wt=whenT; el._wt.innerHTML=whenT; } if(el._num){ el._num.value=i+1; el._num.max=S.clips.length; } selMark(el,c); nodes.push(el); return; } }
+    const row=document.createElement('div'); row.className='clip'+(s?'':' unused')+(gi?' inGrp'+(gk===gi.members.length-1?' gLast':''):''); row.dataset.id=c.id; selMark(row,c);
     const th=c.thumb||Object.assign(document.createElement('div'),{className:'ph'}); row.append(th);
     const meta=document.createElement('div'); meta.className='meta';
-    const when=c.bad?'<span class="err">讀不了這個檔案</span>':s?fmt(s.t0)+' – '+fmt(s.t1)+'（'+(s.t1-s.t0).toFixed(2)+' 秒）':(S.grid?'沒排到':'');
-    meta.innerHTML='<div class="name"></div><div class="when">'+(c.isNew?'<span class="pill warn">新</span> ':'')+(c.tooBig?'<span class="pill warn">太大存不了</span> ':(!c.stored&&!c.bad&&S.keep)?'<span class="pill warn">'+(c.saving?'存檔中':waitsChoice(c)?'等你選怎麼存':'還沒存')+'</span> ':'')+(c.snd?'🔊 ':'')+((c.speed&&c.speed!==1)?c.speed+'× ':'')+(c.date?'<span class="dt">'+fmtShot(c.date)+'</span> · ':'')+(c.type==='video'?(c.trimmed?'影片（已裁成 ':'影片 ')+(c.dur?c.dur.toFixed(1)+' 秒'+(c.trimmed?'）':'')+' · ':''):'照片 · ')+when+'</div>'; { const nb=meta.querySelector('.name'), fn=c.name+(c.key.includes('#')?'（複本 '+c.key.split('#')[1]+'）':''), nt=noteOf(c.key); if(nt){ const b=Object.assign(document.createElement('b'),{className:'note1',textContent:nt}); const sm=Object.assign(document.createElement('span'),{className:'fname',textContent:' '+fn}); nb.append(b,sm); } else nb.textContent=fn; const pen=Object.assign(document.createElement('button'),{type:'button',className:'pen',textContent:nt?'改名':'取名'}); pen.setAttribute('aria-label','幫這個片段取名或寫備註'); pen.onclick=()=>editNote(c,nb); const nw=document.createElement('div'); nw.className='nameRow'; nb.replaceWith(nw); nw.append(nb,pen); } row.append(meta);
+    meta.innerHTML='<div class="name"></div><div class="when">'+(c.isNew?'<span class="pill warn">新</span> ':'')+(c.tooBig?'<span class="pill warn">太大存不了</span> ':(!c.stored&&!c.bad&&S.keep)?'<span class="pill warn">'+(c.saving?'存檔中':waitsChoice(c)?'等你選怎麼存':'還沒存')+'</span> ':'')+(c.snd?'🔊 ':'')+((c.speed&&c.speed!==1)?c.speed+'× ':'')+(c.date?'<span class="dt">'+fmtShot(c.date)+'</span> · ':'')+(c.type==='video'?(c.trimmed?'影片（已裁成 ':'影片 ')+(c.dur?c.dur.toFixed(1)+' 秒'+(c.trimmed?'）':'')+' · ':''):'照片 · ')+'<span class="wt">'+whenT+'</span></div>'; row._wt=meta.querySelector('.wt'); { const nb=meta.querySelector('.name'), fn=c.name+(c.key.includes('#')?'（複本 '+c.key.split('#')[1]+'）':''), nt=noteOf(c.key); if(nt){ const b=Object.assign(document.createElement('b'),{className:'note1',textContent:nt}); const sm=Object.assign(document.createElement('span'),{className:'fname',textContent:' '+fn}); nb.append(b,sm); } else nb.textContent=fn; const pen=Object.assign(document.createElement('button'),{type:'button',className:'pen',textContent:nt?'改名':'取名'}); pen.setAttribute('aria-label','幫這個片段取名或寫備註'); pen.onclick=()=>editNote(c,nb); const nw=document.createElement('div'); nw.className='nameRow'; nb.replaceWith(nw); nw.append(nb,pen); } row.append(meta);
     const ctl=document.createElement('div'); ctl.className='ctl';
-    const num=Object.assign(document.createElement('input'),{type:'number',min:1,max:S.clips.length,value:i+1,id:'pos'+c.id,className:'pos',inputMode:'numeric'}); num.setAttribute('aria-label','順序，輸入數字可以直接移到那個位置'); num.onchange=()=>{ const v=parseInt(num.value,10); if(v>=1) moveClip(i,v-1); else num.value=i+1; };
+    const num=Object.assign(document.createElement('input'),{type:'number',min:1,max:S.clips.length,value:i+1,id:'pos'+c.id,className:'pos',inputMode:'numeric'}); num.setAttribute('aria-label','順序，輸入數字可以直接移到那個位置'); num.onchange=()=>{ const v=parseInt(num.value,10), k=S.clips.indexOf(c); if(v>=1) moveClip(k,v-1); else num.value=k+1; }; row._num=num;
     const sel=document.createElement('select'); sel.id='len'+c.id; sel.setAttribute('aria-label','這個片段佔幾拍'); [['0','自動'],['1','1 拍'],['2','2 拍'],['4','4 拍'],['8','8 拍'],['16','16 拍']].concat(c.type==='video'?[['-1','播完整段']]:[]).forEach(([v,t])=>sel.add(new Option(t,v))); sel.value=String(c.beats||0);
     sel.onchange=()=>{ c.beats=+sel.value; saveClipOpts(); refresh(); };
-    const up=Object.assign(document.createElement('button'),{type:'button',textContent:'▲'}); up.setAttribute('aria-label','往前移'); up.disabled=i===0; up.onclick=()=>moveClip(i,i-1);
-    const dn=Object.assign(document.createElement('button'),{type:'button',textContent:'▼'}); dn.setAttribute('aria-label','往後移'); dn.disabled=i===S.clips.length-1; dn.onclick=()=>moveClip(i,i+1);
-    const rm=Object.assign(document.createElement('button'),{type:'button',textContent:'✕'}); rm.setAttribute('aria-label','移除'); rm.onclick=()=>{ forgetKey(c.key); if(c.stored) stashDel(c); S.clips.splice(i,1); refresh(); showStore(); cloudUsage(); };
+    const up=Object.assign(document.createElement('button'),{type:'button',textContent:'▲'}); up.setAttribute('aria-label',gi?'在拼貼裡往前一格':'往前移'); up.disabled=gi?gk===0:i===0; up.onclick=()=>gi?grpSwap(gi,gk,gk-1):stepBlock(i,-1);
+    const dn=Object.assign(document.createElement('button'),{type:'button',textContent:'▼'}); dn.setAttribute('aria-label',gi?'在拼貼裡往後一格':'往後移'); dn.disabled=gi?gk===gi.members.length-1:i===S.clips.length-1; dn.onclick=()=>gi?grpSwap(gi,gk,gk+1):stepBlock(i,1);
+    const rm=Object.assign(document.createElement('button'),{type:'button',textContent:'✕'}); rm.setAttribute('aria-label','移除'); rm.onclick=()=>{ const k=S.clips.indexOf(c); if(k<0) return; forgetKey(c.key); if(c.stored) stashDel(c); S.clips.splice(k,1); refresh(); showStore(); cloudUsage(); };
     const ed=Object.assign(document.createElement('button'),{type:'button',textContent:c.type==='video'?'選段落':'調整'}); ed.onclick=()=>openEditor(c);
     const cp=Object.assign(document.createElement('button'),{type:'button',textContent:'複製'}); cp.setAttribute('aria-label','複製這個片段'); cp.onclick=()=>duplicateClip(c);
-    const gp=Object.assign(document.createElement('button'),{type:'button',textContent:'⠿',className:'grip'}); gp.setAttribute('aria-label','按住拖曳換位置（也可以用 ▲▼）'); gp.addEventListener('pointerdown',ev=>dragStart(ev,i,row)); gp.addEventListener('keydown',ev=>{ if(ev.key==='ArrowUp'){ ev.preventDefault(); moveClip(i,i-1); } else if(ev.key==='ArrowDown'){ ev.preventDefault(); moveClip(i,i+1); } }); ctl.append(gp,num,sel,ed,cp,rm); row.append(ctl); if(c.slot!=null&&c.slot===nowSlotClip()) row.classList.add('now'); meta.title='點這裡從這個片段開始預覽'; meta.onclick=ev=>{ if(ev.target.closest('button,input')) return; jumpTo(c); };
-    const al=autoLine(c); if(al){ const d=document.createElement('div'); d.className='tip auto'; d.textContent=al; row.append(d); }
+    const gp=Object.assign(document.createElement('button'),{type:'button',textContent:'⠿',className:'grip'}); gp.setAttribute('aria-label','按住拖曳換位置（也可以用 ▲▼）'); gp.addEventListener('pointerdown',ev=>dragStart(ev,S.clips.indexOf(c),row)); gp.addEventListener('keydown',ev=>{ if(ev.key==='ArrowUp'){ ev.preventDefault(); moveClip(i,i-1); } else if(ev.key==='ArrowDown'){ ev.preventDefault(); moveClip(i,i+1); } }); if(gi) ctl.append(up,dn,ed,cp,rm); else ctl.append(gp,num,sel,ed,cp,rm); row.append(ctl); if(c.slot!=null&&c.slot===nowSlotClip()) row.classList.add('now'); meta.title='點這裡從這個片段開始預覽（做拼貼時是選取）'; meta.onclick=ev=>{ if(ev.target.closest('button,input')) return; if(SEL.on){ grpToggle(c); return; } jumpTo(c); };
+    row.onclick=ev=>{ if(!SEL.on||ev.target.closest('button,input,select')||ev.target.closest('.meta')) return; grpToggle(c); };
+    const al=al0; if(al){ const d=document.createElement('div'); d.className='tip auto'; d.textContent=al; row.append(d); }
     if(waitsChoice(c)){ const d=document.createElement('div'); d.className='tip adv'; const sp=document.createElement('span'); const w=motOf(c)&&c.dur>KEEP_MAX?bestWin(c,KEEP_MAX):null;
       sp.innerHTML='這支影片 <b>'+mb(c)+' MB</b>，超過手機一個檔案 30 MB 的上限，不能整支存。'+(w?'建議留 <b>'+fmt(w.s)+'–'+fmt(w.s+KEEP_MAX)+'</b>，這 30 秒動作最多。':c.dur>KEEP_MAX?'可以留動作最多的 30 秒。':'')+'選之前不會存，也不會被剪。'; d.append(sp);
       const a=Object.assign(document.createElement('button'),{type:'button',textContent:c.dur>KEEP_MAX?'存建議的 30 秒':'壓縮後整支存'}); a.onclick=()=>choose30([c]);
       const b2=Object.assign(document.createElement('button'),{type:'button',textContent:'自己選段落'}); b2.onclick=()=>openEditor(c); d.append(a,b2); row.append(d); }
     else if(c.type==='video'&&c.stored&&!c.trimmed&&c.savedWhole){ const d=document.createElement('div'); d.className='tip auto'; d.textContent='整支影片已存到手機（'+mb(c)+' MB）。想只留幾秒，按「選段落」勾「只存這一段」。'; row.append(d); }
-    const tp=tipFor(c); if(tp){ const d=document.createElement('div'); d.className='tip adv'; const sp=document.createElement('span'); sp.innerHTML=tp.html; d.append(sp);
+    const tp=tp0; if(tp){ const d=document.createElement('div'); d.className='tip adv'; const sp=document.createElement('span'); sp.innerHTML=tp.html; d.append(sp);
       if(!tp.info){ const ok=Object.assign(document.createElement('button'),{type:'button',textContent:'套用'}); ok.onclick=()=>applyTip(c,tp); d.append(ok); }
       const no=Object.assign(document.createElement('button'),{type:'button',textContent:tp.info?'知道了':'不用'}); no.onclick=()=>dismissTip(c); d.append(no); row.append(d); }
-    list.append(row); });
+    RC.set(c.id,{sig,el:row,wt:whenT}); nodes.push(row); });
+  for(const k of [...RC.keys()]) if(!used.has(k)) RC.delete(k);
+  { const keep=new Set(nodes); for(const x of [...list.children]) if(!keep.has(x)) x.remove(); let ref=list.firstChild; for(const nd of nodes){ if(ref===nd){ ref=ref.nextSibling; continue; } list.insertBefore(nd,ref); } }
   list.scrollTop=keepScroll;
 }
 
 /* ---------- refresh ---------- */
 function refresh(){
-  persistOrder(); buildSlots(); renderSongs(); const g=S.grid, a=S.audio;
+  normGroups(); persistOrder(); buildSlots(); renderSongs(); const g=S.grid, a=S.audio;
   $('songStats').hidden=!g; $('gridCtl').hidden=!g; $('gridHelp').hidden=!g; $('gridMan').hidden=!g;
   if(g){ const p=60/g.bpm; let bars=0; g.segs.forEach(s=>bars+=Math.round((s.end-s.t0)/p/4)); $('sBpm').textContent=g.bpm; $('sBars').textContent=bars; $('sNeed').textContent=S.need;
-    $('gridSrc').innerHTML = g.src==='preset' ? '<span class="pill ok">已內建這首歌的拍點：'+g.label+'</span>' : g.src==='saved' ? '<span class="pill ok">使用你上次調整過的拍點</span>' : (g.redone?'<span class="pill ok">重新抓好了：'+g.bpm+' BPM，可以按「試聽節拍」聽聽看</span>':'<span class="pill warn">自動偵測的拍子，可以按「試聽節拍」確認</span>'); }
-  const N=S.clips.length, used=new Set(S.slots.map(s=>s.clip)).size, bad=S.clips.filter(c=>c.bad).length;
+    $('gridSrc').innerHTML = g.src==='preset' ? '<span class="pill ok">已內建這首歌的拍點'+(g.label?'：'+g.label:'')+'</span>' : g.src==='saved' ? '<span class="pill ok">使用你上次調整過的拍點</span>' : (g.redone?'<span class="pill ok">重新抓好了：'+g.bpm+' BPM，可以按「試聽節拍」聽聽看</span>':'<span class="pill warn">自動偵測的拍子，可以按「試聽節拍」確認</span>'); }
+  const N=S.clips.length, used=new Set(S.slots.flatMap(s=>s.cells||[s.clip])).size, bad=S.clips.filter(c=>c.bad).length;
   let msg = N ? N+' 個片段' : (missingKeys().length?'':'還沒加入片段。可以分好幾次加，新的會接在最後面。');
   if(N&&g){ if(S.need>N) msg+='，這首歌排滿需要 '+S.need+' 個，還差 '+(S.need-N)+' 個'+(S.fill==='loop'?'（會從頭重複）':'（影片會在 '+fmt(S.endT)+' 結束）'); else if(used<N) msg+='，用了前 '+used+' 個，後面 '+(N-used)+' 個沒排到'; else msg+='，剛好排滿'; }
   const fresh=S.clips.filter(c=>c.isNew).length; if(fresh) msg+='。新加入 '+fresh+' 個，排在最後，標了「新」'; const gone=missingKeys(); if(gone.length){ const nm=gone.slice(0,6).map(k=>keyLabel(k).name).join('、'); msg+=(N?'。':'')+'有 '+gone.length+' 個片段不在這裡，要重選：'+nm+(gone.length>6?' 等':''); }
@@ -775,6 +859,8 @@ function refresh(){
   document.querySelectorAll('[data-den]').forEach(b=>b.classList.toggle('on',b.dataset.den===String(S.density)));
   document.querySelectorAll('[data-fill]').forEach(b=>b.classList.toggle('on',b.dataset.fill===S.fill));
   document.querySelectorAll('[data-pmax]').forEach(b=>b.classList.toggle('on',+b.dataset.pmax===(S.pmax||0)));
+  { const E=store.get('ending',null)||{}; $('endOn').checked=!!E.on; $('endRow').hidden=!E.on; $('endHold').value=String(E.hold||7); $('endFadeSel').value=String(E.fade||1); if(document.activeElement!==$('endText')) $('endText').value=E.text||''; }
+  grpBarUpdate();
   const ready=!!(g&&S.slots.length); $('btnPlay').disabled=!ready; $('seek').disabled=!ready; $('btnExport').disabled=!ready||exporting;
   if(Sm.url&&smSig(Sm.a,Sm.b)!==Sm.sig) smDrop(); pcKick();
   $('seek').max=S.endT||1; renderList(); drawStrip(); if(!playing) drawPreview($('player').currentTime||0); if(typeof dockCheck==='function') dockCheck();
@@ -782,6 +868,30 @@ function refresh(){
 document.querySelectorAll('[data-den]').forEach(b=>b.onclick=()=>{ S.density=b.dataset.den; store.set('density',S.density); refresh(); });
 document.querySelectorAll('[data-pmax]').forEach(b=>b.onclick=()=>{ S.pmax=+b.dataset.pmax; store.set('pmax',S.pmax); refresh(); });
 document.querySelectorAll('[data-fill]').forEach(b=>b.onclick=()=>{ S.fill=b.dataset.fill; store.set('fill',S.fill); refresh(); });
+function endSave(){ const prev=store.get('ending',null)||{}; store.set('ending',{on:$('endOn').checked,hold:+$('endHold').value||7,fade:+$('endFadeSel').value||1,text:$('endText').value.slice(0,40)}); refresh(); }
+$('endOn').onchange=endSave; $('endHold').onchange=endSave; $('endFadeSel').onchange=endSave; let endT_=0; $('endText').oninput=()=>{ clearTimeout(endT_); endT_=setTimeout(endSave,400); }; $('endText').onchange=endSave;
+$('onePer').onclick=()=>{ const own=S.clips.filter(c=>c.beats&&!G.byKey.has(c.key)).length; S.density='1'; store.set('density','1');
+  if(own&&confirm('有 '+own+' 個片段自己設了長度。要一起改成一拍嗎？起點不會變。')){ S.clips.forEach(c=>{ if(!G.byKey.has(c.key)) c.beats=0; }); saveClipOpts(); }
+  refresh(); };
+/* picking clips for a split screen */
+var SEL={on:false,keys:[],lay:'',fill:'beat'};
+function grpBarUpdate(){ const bar=$('grpBar'); if(!bar||!SEL) return; bar.hidden=!SEL.on; $('grpStart').classList.toggle('on',SEL.on); if(!SEL.on) return; SEL.keys=SEL.keys.filter(k=>S.clips.some(c=>c.key===k)); const n=SEL.keys.length, ok=LAYFOR[n]||[];
+  $('grpMsg').innerHTML=n<2?'<b>做拼貼：</b>在清單上點 2 到 4 個片段（已選 '+n+' 個）':'<b>已選 '+n+' 個。</b>照清單上的順序放進格子，從上到下、從左到右。';
+  if(!ok.includes(SEL.lay)) SEL.lay=ok[0]||''; const box=$('grpLays'); box.textContent=''; for(const k of ok){ const b=Object.assign(document.createElement('button'),{type:'button',textContent:LAYS[k].t}); b.classList.toggle('on',k===SEL.lay); b.onclick=()=>{ SEL.lay=k; grpBarUpdate(); }; box.append(b); }
+  document.querySelectorAll('[data-gfill]').forEach(b=>b.classList.toggle('on',b.dataset.gfill===SEL.fill)); $('grpMake').disabled=n<2; }
+document.querySelectorAll('[data-gfill]').forEach(b=>b.onclick=()=>{ SEL.fill=b.dataset.gfill; grpBarUpdate(); });
+$('grpStart').onclick=()=>{ SEL.on=!SEL.on; SEL.keys=[]; renderList(); grpBarUpdate(); };
+$('grpCancel').onclick=()=>{ SEL.on=false; SEL.keys=[]; renderList(); grpBarUpdate(); };
+function grpToggle(c){ const i=SEL.keys.indexOf(c.key); if(i>=0) SEL.keys.splice(i,1); else if(SEL.keys.length<4) SEL.keys.push(c.key); else return; renderList(); grpBarUpdate(); }
+function grpSet(gs){ store.set('groups',gs); }
+$('grpMake').onclick=()=>{ const pick=new Set(SEL.keys); if(pick.size<2) return; const keys=S.clips.filter(c=>pick.has(c.key)).map(c=>c.key); const gs=JSON.parse(JSON.stringify(store.get('groups',{})));
+  for(const [id,g] of Object.entries(gs)){ g.keys=(g.keys||[]).filter(k=>!pick.has(k)); if(g.keys.length<2) delete gs[id]; }
+  gs['g'+Date.now().toString(36)]={keys,lay:SEL.lay,fill:SEL.fill,beats:0}; grpSet(gs); SEL.on=false; SEL.keys=[]; refresh(); };
+function grpEdit(gid,f){ const gs=JSON.parse(JSON.stringify(store.get('groups',{}))); if(!gs[gid]) return; f(gs[gid],gs); grpSet(gs); refresh(); }
+function grpSwap(gi,a,b){ const keys=gi.members.map(c=>c.key); [keys[a],keys[b]]=[keys[b],keys[a]]; grpEdit(gi.gid,x=>{ const rest=(x.keys||[]).filter(k=>!keys.includes(k)); x.keys=keys.concat(rest); }); }
+function moveBlock(from,count,to){ to=Math.max(0,Math.min(S.clips.length-count,to)); if(from===to) return; const blk=S.clips.splice(from,count); blk.forEach(c=>c.isNew=false); S.clips.splice(to,0,...blk); refresh(); const el=document.querySelector('[data-id="'+blk[0].id+'"]'); el&&el.scrollIntoView({block:'nearest'}); }
+function blockAt(i){ const c=S.clips[i], gi=c&&G.byKey.get(c.key); if(!gi) return [i,1]; return [S.clips.indexOf(gi.members[0]),gi.members.length]; }
+function stepBlock(i,dir){ const [f,n]=blockAt(i); if(dir<0){ if(f<=0) return; const [pf]=blockAt(f-1); moveBlock(f,n,pf); } else { const e=f+n; if(e>=S.clips.length) return; const [nf,nn]=blockAt(e); moveBlock(f,n,f+nn); } }
 
 function cssv(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
 function drawStrip(playT){
@@ -802,17 +912,21 @@ function vidFor(c){ let v=vpool.get(c.id); if(v){ vpool.delete(c.id); vpool.set(
 function prep(i){ const s=S.slots[i]; if(!s) return; if(s.clip.type==='video'){ const v=vidFor(s.clip); if(v.readyState<2&&!v.primed){ v.primed=true; const pr=v.play(); pr&&pr.then(()=>{ const cs=S.slots[curSlot]; if(!(playing&&cs&&cs.clip===s.clip)) v.pause(); }).catch(()=>{}); } if(v.paused){ try{ v.currentTime=inPoint(s.clip,s.t1-s.t0); }catch(e){} } } else getPhoto(s.clip,640,10); }
 
 /* ---------- live preview: the phone plays real video players on the stage (no frame copying), the next clips wait ready ---------- */
-const SV={els:[],shown:null,cur:-1};
-function svInit(){ if(SV.els.length) return; for(let k=0;k<4;k++){ const e=document.createElement('video'); e.className='sv'; e.muted=true; e.playsInline=true; e.setAttribute('playsinline',''); e.setAttribute('muted',''); e.preload='auto'; $('stage').append(e); e.onerror=()=>{ const c=S.clips.find(x=>String(x.id)===e.dataset.cid); if(c&&e.dataset.url&&e.dataset.url===c.murl){ URL.revokeObjectURL(c.murl); c.murl=null; c.idb=false; } if(c&&recover(c)) scheduleRefresh(); e.dataset.cid=''; e.dataset.url=''; e.removeAttribute('src'); try{ e.load(); }catch(err){} }; e.addEventListener('error',()=>diag('video-error',null,{el:vstate(e)})); e.addEventListener('stalled',()=>{ if(playing&&SV.shown===e) diag('video-stalled',null,{el:vstate(e)}); }); SV.els.push(e); } }
-function svNextVids(i,n){ const out=[]; for(let j=i;j<S.slots.length&&out.length<n;j++) if(S.slots[j].clip.type==='video'&&!S.slots[j].clip.bad) out.push(j); return out; }
-function svKeep(i){ const ids=new Set(); for(const j of svNextVids(i,4)) ids.add(String(S.slots[j].clip.id)); return ids; }
-function svFor(c,i){ svInit(); const u=playUrl(c); let e=SV.els.find(x=>x.dataset.cid===String(c.id)&&x.dataset.url===u); if(e) return e; const keep=svKeep(Math.max(0,Math.min(i,curSlot>=0?curSlot:i))); e=SV.els.find(x=>!x.dataset.cid)||SV.els.filter(x=>!keep.has(x.dataset.cid)&&x!==SV.shown).sort((a,b)=>(+a.dataset.used||0)-(+b.dataset.used||0))[0]||SV.els.find(x=>x!==SV.shown)||SV.els[0];
+const SV={els:[],shown:null,cur:-1,on:new Set()}; const SVN=8;
+function svInit(){ if(SV.els.length) return; for(let k=0;k<SVN;k++){ const e=document.createElement('video'); e.className='sv'; e.muted=true; e.playsInline=true; e.setAttribute('playsinline',''); e.setAttribute('muted',''); e.preload='auto'; $('stage').append(e); e.onerror=()=>{ const c=S.clips.find(x=>String(x.id)===e.dataset.cid); if(c&&e.dataset.url&&e.dataset.url===c.murl){ URL.revokeObjectURL(c.murl); c.murl=null; c.idb=false; } if(c&&recover(c)) scheduleRefresh(); e.dataset.cid=''; e.dataset.url=''; e.removeAttribute('src'); try{ e.load(); }catch(err){} }; e.addEventListener('error',()=>diag('video-error',null,{el:vstate(e)})); e.addEventListener('stalled',()=>{ if(playing&&SV.shown===e) diag('video-stalled',null,{el:vstate(e)}); }); SV.els.push(e); } }
+function slotVids(sl){ return (sl.cells||[sl.clip]).filter(c=>c.type==='video'&&!c.bad); }
+function svNextVids(i,n){ const out=[]; for(let j=i;j<S.slots.length&&out.length<n;j++) if(slotVids(S.slots[j]).length) out.push(j); return out; }
+function svKeep(i){ const ids=new Set(); for(let j=i;j<S.slots.length&&ids.size<SVN-2;j++) for(const c of slotVids(S.slots[j])) ids.add(String(c.id)); return ids; }
+function svFor(c,i){ svInit(); const u=playUrl(c); let e=SV.els.find(x=>x.dataset.cid===String(c.id)&&x.dataset.url===u); if(e) return e; const keep=svKeep(Math.max(0,Math.min(i,curSlot>=0?curSlot:i))); e=SV.els.find(x=>!x.dataset.cid)||SV.els.filter(x=>!keep.has(x.dataset.cid)&&!SV.on.has(x)&&!(SV.hold&&SV.hold.has(x))).sort((a,b)=>(+a.dataset.used||0)-(+b.dataset.used||0))[0]||SV.els.find(x=>!SV.on.has(x)&&!(SV.hold&&SV.hold.has(x)))||SV.els.find(x=>!SV.on.has(x))||SV.els[0];
   e.pause(); e.dataset.cid=String(c.id); e.dataset.url=u; e.dataset.used=String(performance.now()); e.primed=''; e.src=u; e.load(); return e; }
 function svTf(c,e){ const t=c.tf, z=(t&&t.z)||(e&&e.videoWidth?defZ(e.videoWidth,e.videoHeight,9,16):1); return 'translate('+(((t&&t.ox)||0)*100)+'%,'+(((t&&t.oy)||0)*100)+'%) scale('+z+')'; }
-function svShow(e){ if(SV.shown===e) return; for(const x of SV.els) x.classList.toggle('on',x===e); SV.shown=e; }
+function svShow(e){ if(SV.shown===e&&SV.on.size===(e?1:0)) return; SV.on=new Set(e?[e]:[]); for(const x of SV.els) x.classList.toggle('on',x===e); SV.shown=e; }
+function svShowSet(arr){ const nw=new Set(arr); if(nw.size===SV.on.size&&arr.every(x=>SV.on.has(x))) return; SV.on=nw; for(const x of SV.els) x.classList.toggle('on',nw.has(x)); SV.shown=arr[0]||null; }
+function cellStyle(e,r){ const k=r?r.join(','):''; if(e._cell===k) return; e._cell=k; if(r){ e.style.left=r[0]*100+'%'; e.style.top=r[1]*100+'%'; e.style.width=r[2]*100+'%'; e.style.height=r[3]*100+'%'; e.style.transform='none'; } else { e.style.left=e.style.top=e.style.width=e.style.height=''; } }
 function svSeek(e,t){ if(e.readyState>=1){ if(Math.abs(e.currentTime-t)>0.04){ try{ e.currentTime=t; }catch(err){} } } else e.addEventListener('loadedmetadata',()=>{ if(e!==SV.shown||!playing){ try{ e.currentTime=t; }catch(err){} } },{once:true}); }
-function svPrime(e,t){ if(e.primed) return; e.primed='1'; const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ if(!(playing&&SV.shown===e)){ e.pause(); svSeek(e,t); } }).catch(()=>{ e.primed=''; }); }
-function svPrep(j){ const s=S.slots[j]; if(!s) return; const c=s.clip; if(c.type!=='video'){ getPhoto(c,640,10); return; } if(c.bad) return; if(WK&&!c.murl) memUrl(c); const e=svFor(c,j); if(e===SV.shown) return; const t0=inPoint(c,s.t1-s.t0); e.style.transform=svTf(c,e); try{ e.playbackRate=c.speed||1; }catch(err){} svSeek(e,t0); svPrime(e,t0); }
+function svPrime(e,t){ if(e.primed) return; e.primed='1'; const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ if(!(playing&&SV.on.has(e))){ e.pause(); svSeek(e,t); } }).catch(()=>{ e.primed=''; }); }
+function svPrep(j){ const s=S.slots[j]; if(!s) return; if(s.cells){ const lay=LAYS[s.lay]; s.cells.forEach((c,k)=>{ if(c.type!=='video'){ getPhoto(c,640,10); return; } if(c.bad) return; if(WK&&!c.murl) memUrl(c); const e=svFor(c,j); if(SV.on.has(e)) return; cellStyle(e,lay.r[k]); const t0=cellWant(s,k,cellT0(s,k)); try{ e.playbackRate=c.speed||1; }catch(err){} svSeek(e,t0); svPrime(e,t0); }); return; }
+  const c=s.clip; if(c.type!=='video'){ getPhoto(c,640,10); return; } if(c.bad) return; if(WK&&!c.murl) memUrl(c); const e=svFor(c,j); if(SV.on.has(e)) return; cellStyle(e,null); const t0=startOf(s,c,s.t1-s.t0); e.style.transform=svTf(c,e); try{ e.playbackRate=spdOf(s,c); }catch(err){} svSeek(e,t0); svPrime(e,t0); }
 function svStop(){ for(const x of SV.els) x.pause(); }
 
 /* ---------- diagnostics: what went wrong on this device is shown here and kept in the cloud so it can be checked ---------- */
@@ -826,19 +940,30 @@ $('diagCopy').onclick=()=>{ const txt=JSON.stringify({ua:navigator.userAgent,log
 addEventListener('error',e=>diag('script',e.error||e.message)); addEventListener('unhandledrejection',e=>diag('promise',e.reason));
 /* iPhone only lets a video play from code after a tap has played it once: every stage player is unlocked inside the tap */
 function unlockAll(){ svInit(); const any=S.clips.find(c=>c.type==='video'&&!c.bad&&c.url); for(const e of SV.els.concat([pvVid])){ if(e.unlocked) continue; if(!e.getAttribute('src')){ if(!any||e===pvVid) continue; e.src=any.url; e.dataset.url=any.url; e.dataset.cid=String(any.id); }
-    const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ e.unlocked=1; if(!(playing&&SV.shown===e)&&e!==pvVid) e.pause(); }).catch(err=>{ if(err&&err.name==='NotAllowedError') diag('unlock',err,{el:vstate(e)}); }); else e.unlocked=1; } }
+    const pr=e.play(); if(pr&&pr.then) pr.then(()=>{ e.unlocked=1; if(!(playing&&SV.on.has(e))&&e!==pvVid) e.pause(); }).catch(err=>{ if(err&&err.name==='NotAllowedError') diag('unlock',err,{el:vstate(e)}); }); else e.unlocked=1; } }
 $('player').addEventListener('error',()=>{ const pl=$('player'), a=S.audio; diag('song-error'); if(a&&a.asset&&!a.noLocal&&(pl.currentSrc||pl.src||'').startsWith('blob:')){ a.noLocal=true; a.burl=null; pl.src=a.url; stopPlay(); pvMsg('音樂這次改從手機讀，請再按一次播放。'); } else if(a&&!a.asset&&(pl.currentSrc||pl.src||'').startsWith('blob:')){ stopPlay(); pvMsg('「'+a.label+'」在這台裝置播不了，請重新加入一次這首歌的音檔。'); } });
 document.addEventListener('pointerdown',()=>{ if(S.clips.length) unlockAll(); },{capture:true,passive:true});
+function drawGroup(t,i,s){ const W=pv.width, H=pv.height, lay=LAYS[s.lay], n=cellsAt(s,t), show=[]; pctx.fillStyle='#000'; pctx.fillRect(0,0,W,H); SV.hold=new Set();
+  s.cells.forEach((c,k)=>{ const r=lay.r[k]; if(!r) return; const vis=k<n, [x,y,w,h]=cellRect(r,W,H);
+    if(c.bad){ if(vis){ pctx.fillStyle='#15161c'; pctx.fillRect(x,y,w,h); } return; }
+    if(c.type==='video'){ const e=svFor(c,i); SV.hold.add(e); cellStyle(e,r); try{ if(e.playbackRate!==(c.speed||1)) e.playbackRate=c.speed||1; }catch(err){} const want=cellWant(s,k,t);
+      if(vis){ show.push(e); if(playing&&!BUF.on){ if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.3){ try{ e.currentTime=want; }catch(err){} } if(e.paused) e.play().catch(()=>{}); } else { if(!e.paused) e.pause(); if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.04){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<2) svPrime(e,want); } }
+      else { if(!e.paused) e.pause(); if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.04){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<2) svPrime(e,want); } return; }
+    if(!vis) return; const ph=photoCache.get(c.id+':640'); if(ph) drawCell(pctx,ph.bmp,ph.w,ph.h,x,y,w,h); else getPhoto(c,640,10).then(()=>{ if(!playing) drawPreview($('player').currentTime); }); });
+  svShowSet(show); }
 function drawPreview(t){
-  const W=pv.width, H=pv.height, i=slotAt(t); markNow(i); if(i<0){ svShow(null); label(pctx,W,H,S.slots.length?'':'選好音樂和片段後這裡會出現預覽'); return; }
+  const W=pv.width, H=pv.height, i=slotAt(t); markNow(i); endFx(t); if(i<0){ svShow(null); SV.hold=null; if(S.endTail&&S.slots.length&&t>=S.slots[S.slots.length-1].t1-1e-6){ pctx.fillStyle='#000'; pctx.fillRect(0,0,W,H); } else label(pctx,W,H,S.slots.length?'':'選好音樂和片段後這裡會出現預覽'); return; }
   const s=S.slots[i], c=s.clip, len=s.t1-s.t0;
+  if(s.cells){ if(i!==curSlot){ curSlot=i; stopSnd(); const keep=new Set(s.cells.map(x=>String(x.id))); for(const x of SV.els) if(!keep.has(x.dataset.cid)) x.pause(); for(const j of svNextVids(i+1,2)) svPrep(j); document.querySelectorAll('.clip.cur').forEach(e=>e.classList.remove('cur')); }
+    drawGroup(t,i,s); return; }
+  SV.hold=null;
   if(i!==curSlot){ if(curSlot>=0){ const pc=S.slots[curSlot]&&S.slots[curSlot].clip; if(pc&&pc.type==='video'&&pc!==c){ const pvv=vpool.get(pc.id); pvv&&pvv.pause(); } }
-    curSlot=i; if(playing) playSnd(c,inPoint(c,len)+(t-s.t0)*(c.speed||1),s.t1-t);
-    if(c.type==='video'&&!c.bad){ const e=svFor(c,i), want=inPoint(c,len)+(t-s.t0)*(c.speed||1); e.style.transform=svTf(c,e); try{ e.playbackRate=c.speed||1; }catch(err){} if(e.readyState>=1&&Math.abs(e.currentTime-want)>0.12){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<1) svSeek(e,want); if(playing){ e.play().catch(()=>{}); } else svPrime(e,want); svShow(e); pctx.fillStyle='#000'; pctx.fillRect(0,0,W,H); for(const x of SV.els) if(x!==e) x.pause(); }
+    curSlot=i; if(playing) playSnd(c,startOf(s,c,len)+(t-s.t0)*spdOf(s,c),s.t1-t);
+    if(c.type==='video'&&!c.bad){ const e=svFor(c,i), want=startOf(s,c,len)+(t-s.t0)*spdOf(s,c); cellStyle(e,null); e.style.transform=svTf(c,e); try{ e.playbackRate=spdOf(s,c); }catch(err){} if(e.readyState>=1&&Math.abs(e.currentTime-want)>0.12){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<1) svSeek(e,want); if(playing){ e.play().catch(()=>{}); } else svPrime(e,want); svShow(e); pctx.fillStyle='#000'; pctx.fillRect(0,0,W,H); for(const x of SV.els) if(x!==e) x.pause(); }
     for(const j of svNextVids(i+1,3)) svPrep(j); if(S.slots[i+1]&&S.slots[i+1].clip.type==='photo') getPhoto(S.slots[i+1].clip,640,10);
     document.querySelectorAll('.clip.cur').forEach(e=>e.classList.remove('cur')); const row=document.querySelector('[data-id="'+c.id+'"]'); row&&row.classList.add('cur'); }
   if(c.bad){ svShow(null); label(pctx,W,H,'讀不了：'+c.name); return; }
-  if(c.type==='video'){ const e=svFor(c,i), want=inPoint(c,len)+(t-s.t0)*(c.speed||1); svShow(e); const tf=svTf(c,e); if(e.style.transform!==tf) e.style.transform=tf;
+  if(c.type==='video'){ const e=svFor(c,i), want=Math.min(startOf(s,c,len)+(t-s.t0)*spdOf(s,c),Math.max(0,(c.dur||1e9)-0.06)); cellStyle(e,null); svShow(e); const tf=svTf(c,e); if(e.style.transform!==tf) e.style.transform=tf; if(s.end){ try{ if(e.playbackRate!==spdOf(s,c)) e.playbackRate=spdOf(s,c); }catch(err){} }
     if(playing&&!BUF.on){ if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.3){ try{ e.currentTime=want; }catch(err){} } if(e.paused) e.play().catch(()=>{}); }
     else { if(!e.paused) e.pause(); if(e.readyState>=1&&!e.seeking&&Math.abs(e.currentTime-want)>0.04){ try{ e.currentTime=want; }catch(err){} } else if(e.readyState<2) svPrime(e,want); }
     return; }
@@ -854,7 +979,7 @@ function smShow(t){ const on=smOn(t); if(pvVid.hidden===on) pvVid.hidden=!on; re
 const PW=360, PH=640, PC={map:new Map(),enc:null,desc:null,cur:null,ts:0,on:store.get('smoothOn',false),running:false,err:null,renders:0,ev:null,evClip:null,cx:null,cv:null,dead:false};
 function slotFrames(sl){ return Math.max(1,Math.round(sl.t1*FPS)-Math.round(sl.t0*FPS)); }
 function slotKey(sl){ const c=sl.clip, len=sl.t1-sl.t0; return c.id+'|'+(c.type==='video'?inPoint(c,len).toFixed(3)+'|'+(c.speed||1)+'|'+(c.url||''):'p')+'|'+(c.tf?JSON.stringify(c.tf):''); }
-function slotReady(sl){ const e=PC.map.get(slotKey(sl)); if(!e) return null; if(sl.clip.type==='video'&&!e.still&&e.n<slotFrames(sl)-1) return null; return e; }
+function slotReady(sl){ if(!slotPre(sl)) return null; const e=PC.map.get(slotKey(sl)); if(!e) return null; if(sl.clip.type==='video'&&!e.still&&e.n<slotFrames(sl)-1) return null; return e; }
 function slotFull(sl){ const e=slotReady(sl); return !!e&&(sl.clip.type!=='video'||!e.still); }
 function pcIdle(){ return PC.on&&!PC.dead&&!MotS.busy&&!playing&&!exporting&&$('ed').hidden&&!thumbBusy&&!clicking&&document.visibilityState!=='hidden'&&S.slots.length>0; }
 async function pcEncoder(){ if(PC.enc&&PC.enc.state==='configured') return true; if(!('VideoEncoder' in window)||!window.Mp4Muxer){ PC.dead=true; return false; } const cfg=await pickVideoCfg(PW,PH,1.6e6); if(!cfg){ PC.dead=true; return false; }
@@ -878,12 +1003,12 @@ function pcAssemble(i0,maxSec){ if(!PC.desc) return null; const sl0=S.slots[i0];
 function smTry(t){ if(!PC.on||PC.dead) return false; const i0=slotAt(t); if(i0<0) return false; if(performance.now()-Sm.tryAt<1000) return false; Sm.tryAt=performance.now(); let ok=0, j=i0; for(;j<S.slots.length&&slotReady(S.slots[j]);j++) ok=S.slots[j].t1; if(j===i0||(ok-t<3&&j<S.slots.length)) return false; const r=pcAssemble(i0,120); if(!r) return false;
   smDrop(); Sm.url=r.url; Sm.a=r.a; Sm.b=r.b; Sm.sig=smSig(r.a,r.b); Sm.cur=-1; pvVid.src=r.url; try{ pvVid.currentTime=Math.max(0,t-r.a); }catch(e){} return true; }
 function pcStatus(){ const el=$('smoothMsg'); if(!el) return; if(PC.dead){ el.textContent='這個瀏覽器不能準備流暢預覽，預覽只能即時播放，影片多的地方會卡。'; return; } if(!PC.on){ el.textContent='現在是即時預覽：按播放就直接播，改了長短或換歌也馬上照新的播。切換點偶爾慢一點點的話，以輸出的成品為準。'; return; }
-  const n=S.slots.length; if(!n){ el.textContent='加好片段後會在背景把預覽先算好，播放時就會跟成品一樣順。'; return; } let ok=0, full=0, vids=0, vfull=0; for(const sl of S.slots){ if(slotReady(sl)) ok++; if(sl.clip.type==='video'){ vids++; if(slotFull(sl)) vfull++; } }
+  const n=S.slots.filter(slotPre).length; if(!S.slots.length){ el.textContent='加好片段後會在背景把預覽先算好，播放時就會跟成品一樣順。'; return; } let ok=0, full=0, vids=0, vfull=0; for(const sl of S.slots){ if(!slotPre(sl)) continue; if(slotReady(sl)) ok++; if(sl.clip.type==='video'){ vids++; if(slotFull(sl)) vfull++; } }
   el.textContent=ok<n?'流暢預覽準備中：'+Math.round(ok/n*100)+'%（從目前位置往後優先）。還沒準備到的地方會先用即時預覽，可能會卡。':vfull<vids?'可以順順地播了，切換點都是準的。影片暫時先顯示成靜止畫面，動態正在補上：'+Math.round(vfull/Math.max(1,vids)*100)+'%。':'流暢預覽已全部準備好，播放會跟成品一樣順。'; }
 async function pcLoop(){ if(PC.running) return; PC.running=true; let lastStat=0;
   for(;;){ if(!pcIdle()){ await new Promise(r=>setTimeout(r,500)); if(!PC.on||PC.dead||!S.slots.length){ break; } continue; }
-    const start=Math.max(0,slotAt($('player').currentTime||0)), n=S.slots.length; let pick=-1, still=true; for(let k=0;k<n;k++){ const i=(start+k)%n; if(!slotReady(S.slots[i])){ pick=i; break; } }
-    if(pick<0){ still=false; for(let k=0;k<n;k++){ const i=(start+k)%n; if(!slotFull(S.slots[i])){ pick=i; break; } } }
+    const start=Math.max(0,slotAt($('player').currentTime||0)), n=S.slots.length; let pick=-1, still=true; for(let k=0;k<n;k++){ const i=(start+k)%n; if(slotPre(S.slots[i])&&!slotReady(S.slots[i])){ pick=i; break; } }
+    if(pick<0){ still=false; for(let k=0;k<n;k++){ const i=(start+k)%n; if(slotPre(S.slots[i])&&!slotFull(S.slots[i])){ pick=i; break; } } }
     if(pick<0){ if(PC.map.size>n*3+50){ const keep=new Set(S.slots.map(slotKey)); for(const k of [...PC.map.keys()]) if(!keep.has(k)) PC.map.delete(k); } pcStatus(); break; }
     if(!(await pcEncoder())) break; const sl=S.slots[pick]; const done=await pcRender(sl,still); if(done&&!still&&Sm.url&&!playing&&sl.t1>Sm.a&&sl.t0<Sm.b) smDrop(); if(!done) await new Promise(r=>setTimeout(r,250)); else await new Promise(r=>setTimeout(r,0));
     if(performance.now()-lastStat>700){ lastStat=performance.now(); pcStatus(); } }
@@ -894,7 +1019,7 @@ const BUF={on:false};
 function stageMsg(t){ const el=$('stMsg'); if(!el) return; el.hidden=!t; el.textContent=t||''; }
 function bufStart(e){ BUF.on=true; BUF.e=e; BUF.since=performance.now(); BUF.n=(BUF.n||0)+1; $('player').pause(); stopSnd(); e.pause(); stageMsg('影片載入中…'); if(BUF.n===1||BUF.n%10===0) diag('buffer',null,{el:vstate(e),n:BUF.n}); }
 function bufEnd(){ const e=BUF.e; BUF.on=false; BUF.e=null; BUF.ce=null; stageMsg(''); if(playing){ const pl=$('player'); curSlot=-2; pl.play().catch(()=>{}); if(e) e.play().catch(()=>{}); } }
-function bufTick(t){ const i=slotAt(t), s=i>=0?S.slots[i]:null, e=(s&&s.clip.type==='video'&&!s.clip.bad&&SV.shown&&SV.shown.dataset.cid===String(s.clip.id))?SV.shown:null, now=performance.now();
+function bufTick(t){ const i=slotAt(t), s=i>=0?S.slots[i]:null, e=(s&&!s.cells&&s.clip.type==='video'&&!s.clip.bad&&SV.shown&&SV.shown.dataset.cid===String(s.clip.id))?SV.shown:null, now=performance.now();
   if(BUF.on){ if(!e||BUF.e!==e){ bufEnd(); return; } const ready=!e.seeking&&(e.readyState>=3||(e.readyState>=2&&now-BUF.since>1500)); if(ready||now-BUF.since>12000) bufEnd(); return; }
   if(!e){ BUF.ce=null; return; } if(BUF.ce!==e){ BUF.ce=e; BUF.ct=e.currentTime; BUF.at=now; return; }
   if(Math.abs(e.currentTime-BUF.ct)>0.001){ BUF.ct=e.currentTime; BUF.at=now; return; }
@@ -903,8 +1028,8 @@ function tick(){ const pl=$('player'), t=pl.currentTime; if(t>=S.endT-0.02||pl.e
   if(BUF.on){ drawPreview(t); bufTick(t); raf=requestAnimationFrame(tick); return; }
   if(smShow(t)){ const want=t-Sm.a; if(pvVid.paused) pvVid.play().catch(()=>{}); if(Math.abs(pvVid.currentTime-want)>0.12){ try{ pvVid.currentTime=want; }catch(e){} } if(curSlot!==-3){ vpool.forEach(v=>v.pause()); svStop(); svShow(null); curSlot=-3; } const i=slotAt(t); if(i>=0&&i!==Sm.cur){ Sm.cur=i; const c=S.slots[i].clip; playSnd(c,inPoint(c,S.slots[i].t1-S.slots[i].t0)+(t-S.slots[i].t0)*(c.speed||1),S.slots[i].t1-t); } }
   else { if(!pvVid.paused) pvVid.pause(); if(curSlot===-3) curSlot=-2; Sm.cur=-1; drawPreview(t); bufTick(t); if(!(Sm.url&&t>=Sm.a&&t<Sm.b)) smTry(t); }
-  $('seek').value=t; $('pvTime').textContent=fmt(t); drawStrip(t); clickTick(t); raf=requestAnimationFrame(tick); }
-function startPlay(){ if(!S.slots.length) return; pvMsg(''); try{ ac().resume(); }catch(e){} { const i=Math.max(0,slotAt($('player').currentTime||0)); curSlot=i; for(const j of svNextVids(i,4)) svFor(S.slots[j].clip,j); const sl=S.slots[i]; if(sl&&sl.clip.type==='video'&&!sl.clip.bad){ const e=svFor(sl.clip,i); e.play().then(()=>{ e.unlocked=1; }).catch(err=>diag('first-clip',err,{el:vstate(e)})); } unlockAll(); } const pl=$('player'); if(pl.currentTime>=S.endT-0.1) pl.currentTime=0; if(!(Sm.url&&pl.currentTime>=Sm.a&&pl.currentTime<Sm.b-0.5)){ Sm.tryAt=-9; smTry(pl.currentTime); } playing=true; curSlot=-2; $('btnPlay').textContent='暫停'; pl.play().then(()=>{ raf=requestAnimationFrame(tick); }).catch(err=>{ diag('song-play',err); stopPlay(); const a=S.audio; if(a&&(pl.currentSrc||pl.src||'').startsWith('blob:')&&a.asset){ a.burl=null; a.noLocal=true; pl.src=a.url; pvMsg('音樂這次改從手機讀，請再按一次播放。'); } else pvMsg(err&&err.name==='NotAllowedError'?'iPhone 擋住了播放，請再按一次播放。':'音樂播不了（'+(err&&err.name||'未知')+'），可以按「複製錯誤資訊」貼給我。'); }); }
+  endFx(t); $('seek').value=t; $('pvTime').textContent=fmt(t); drawStrip(t); clickTick(t); raf=requestAnimationFrame(tick); }
+function startPlay(){ if(!S.slots.length) return; pvMsg(''); try{ ac().resume(); }catch(e){} { const i=Math.max(0,slotAt($('player').currentTime||0)); curSlot=i; for(const j of svNextVids(i,4)) slotVids(S.slots[j]).forEach(x=>svFor(x,j)); const sl=S.slots[i]; if(sl&&sl.clip.type==='video'&&!sl.clip.bad){ const e=svFor(sl.clip,i); e.play().then(()=>{ e.unlocked=1; }).catch(err=>diag('first-clip',err,{el:vstate(e)})); } unlockAll(); } const pl=$('player'); if(pl.currentTime>=S.endT-0.1) pl.currentTime=0; if(!(Sm.url&&pl.currentTime>=Sm.a&&pl.currentTime<Sm.b-0.5)){ Sm.tryAt=-9; smTry(pl.currentTime); } playing=true; curSlot=-2; $('btnPlay').textContent='暫停'; pl.play().then(()=>{ raf=requestAnimationFrame(tick); }).catch(err=>{ diag('song-play',err); stopPlay(); const a=S.audio; if(a&&(pl.currentSrc||pl.src||'').startsWith('blob:')&&a.asset){ a.burl=null; a.noLocal=true; pl.src=a.url; pvMsg('音樂這次改從手機讀，請再按一次播放。'); } else pvMsg(err&&err.name==='NotAllowedError'?'iPhone 擋住了播放，請再按一次播放。':'音樂播不了（'+(err&&err.name||'未知')+'），可以按「複製錯誤資訊」貼給我。'); }); }
 function stopPlay(){ const was=playing; if(BUF.on){ BUF.on=false; BUF.e=null; stageMsg(''); } BUF.ce=null; stopSnd(); playing=false; if(typeof pvVid!=='undefined'){ pvVid.pause(); Sm.cur=-1; if(was) setTimeout(pcKick,300); } cancelAnimationFrame(raf); $('player').pause(); vpool.forEach(v=>v.pause()); svStop(); $('btnPlay').textContent='播放'; clicking=false; $('btnClick').classList.remove('on'); $('btnClick').textContent='試聽節拍'; }
 function seekTo(t){ const pl=$('player'); t=Math.max(0,Math.min(t,(S.endT||S.audio&&S.audio.dur||0)-0.05)); try{ pl.currentTime=t; }catch(e){} curSlot=-2; nextClick=-1; $('seek').value=t; $('pvTime').textContent=fmt(t); drawStrip(t); if(smShow(t)){ try{ pvVid.currentTime=t-Sm.a; }catch(e){} } else drawPreview(t); }
 $('btnPlay').onclick=()=>playing?stopPlay():startPlay();
@@ -936,10 +1061,10 @@ async function runExport(){
   try{
     const H=+$('res').value, W=H===1080?1080:720, HH=H===1080?1920:1280, endT=S.endT, total=Math.round(endT*FPS);
     const vcfg=await pickVideoCfg(W,HH,H===1080?9e6:5e6); if(!vcfg) throw new Error('這台裝置不能編碼這個解析度，請改選 720。');
-    msg.textContent='準備音樂…'; const songFile=await fileOf(S.audio), needMix=S.slots.some(sl=>sl.clip.snd&&sl.clip.pcm&&sl.t0<endT);
+    msg.textContent='準備音樂…'; const songFile=await fileOf(S.audio), needMix=S.slots.some(sl=>!sl.cells&&sl.clip.snd&&sl.clip.pcm&&sl.t0<endT), fadeEnd=(S.endFade+S.endTail>0)&&endT<S.audio.dur-0.3;
     // copy: put the song's own AAC packets straight into the file (no audio encoder needed; plays everywhere). encode: needed to mix clip sound in.
     let cp=window.__kdNoCopy?null:await copyPlan(songFile), buf=null, acfg=null, amode='none', mixLost=false;
-    if(cp&&!needMix) amode='copy';
+    if(cp&&!needMix&&!fadeEnd) amode='copy';
     else { try{ buf=await decodeFile(songFile); acfg=await pickAudioCfg(buf.sampleRate,Math.min(2,buf.numberOfChannels)); }catch(e){ acfg=null; }
       if(acfg&&(acfg.name==='aac'||!cp)) amode='encode'; else if(cp){ amode='copy'; mixLost=needMix; acfg=null; buf=null; } }
     if(amode==='encode'&&acfg.cfg.sampleRate!==buf.sampleRate){ const oc=new OfflineAudioContext(acfg.cfg.numberOfChannels,Math.ceil(buf.duration*acfg.cfg.sampleRate),acfg.cfg.sampleRate); const src=oc.createBufferSource(); src.buffer=buf; src.connect(oc.destination); src.start(); buf=await oc.startRendering(); }
@@ -947,23 +1072,30 @@ async function runExport(){
     const mux=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(), video:{codec:'avc',width:W,height:HH,frameRate:FPS}, audio:aopt, fastStart:'in-memory', firstTimestampBehavior:'offset'});
     let encErr=null; const venc=new VideoEncoder({output:(ch,meta)=>mux.addVideoChunk(ch,meta), error:e=>encErr=e}); venc.configure(vcfg);
     const cv=document.createElement('canvas'); cv.width=W; cv.height=HH; const ctx=cv.getContext('2d',{alpha:false}); const ev=document.createElement('video'); ev.muted=true; ev.playsInline=true; ev.preload='auto'; let evClip=null;
+    const EVP=new Map(); const evFor=async(c,keep)=>{ let v=EVP.get(c); if(v) return v; for(const [k,o] of EVP) if(EVP.size>=6&&!keep.includes(k)){ o.removeAttribute('src'); o.load(); EVP.delete(k); } v=document.createElement('video'); v.muted=true; v.playsInline=true; v.preload='auto'; v.src=c.url; await new Promise(res=>{ v.onloadeddata=res; v.onerror=res; setTimeout(res,6000); }); EVP.set(c,v); return v; };
     const t0=performance.now(); let si=0;
     for(let n=0;n<total;n++){
       if(cancelled) throw new Error('已取消'); if(encErr) throw encErr;
-      const t=n/FPS; while(si<S.slots.length-1&&S.slots[si].t1<=t+1e-6) si++; const s=S.slots[si], c=s.clip, len=s.t1-s.t0;
-      if(c.bad){ label(ctx,W,HH,''); }
+      const t=n/FPS; while(si<S.slots.length-1&&S.slots[si].t1<=t+1e-6) si++; const s=S.slots[si], c=s.clip, len=s.t1-s.t0, tm=t+0.5/FPS;
+      if(si===S.slots.length-1&&t>=s.t1-1e-6){ ctx.fillStyle='#000'; ctx.fillRect(0,0,W,HH); }
+      else if(s.cells){ ctx.fillStyle='#000'; ctx.fillRect(0,0,W,HH); const lay=LAYS[s.lay], nv=cellsAt(s,tm);
+        for(let k=0;k<nv&&k<s.cells.length;k++){ const cc=s.cells[k], r=lay.r[k]; if(!r) continue; const [x,y,w,h]=cellRect(r,W,HH);
+          if(cc.bad){ ctx.fillStyle='#15161c'; ctx.fillRect(x,y,w,h); } else if(cc.type==='video'){ const v=await evFor(cc,s.cells); const want=Math.min(Math.max(0,(cc.dur||v.duration||0)-0.05),cellWant(s,k,tm)); await seekVideo(v,want); drawCell(ctx,v,v.videoWidth,v.videoHeight,x,y,w,h); }
+          else { const ph=await getPhoto(cc,HH,3); if(ph) drawCell(ctx,ph.bmp,ph.w,ph.h,x,y,w,h); } } }
+      else if(c.bad){ label(ctx,W,HH,''); }
       else if(c.type==='video'){ if(evClip!==c){ evClip=c; ev.src=c.url; await new Promise(res=>{ ev.onloadeddata=res; ev.onerror=res; setTimeout(res,6000); }); }
-        const want=Math.min(Math.max(0,(c.dur||ev.duration||0)-0.05), inPoint(c,len)+(t-s.t0+0.5/FPS)*(c.speed||1)); await seekVideo(ev,want); if(ev.videoWidth) drawFit(ctx,ev,ev.videoWidth,ev.videoHeight,W,HH,c.tf); }
+        const want=Math.min(Math.max(0,(c.dur||ev.duration||0)-0.05), startOf(s,c,len)+(t-s.t0+0.5/FPS)*spdOf(s,c)); await seekVideo(ev,want); if(ev.videoWidth) drawFit(ctx,ev,ev.videoWidth,ev.videoHeight,W,HH,c.tf); }
       else { const ph=await getPhoto(c,HH,3); if(ph) drawFit(ctx,ph.bmp,ph.w,ph.h,W,HH,c.tf); else label(ctx,W,HH,''); }
+      if(S.endFade||S.endTail) drawEnd(ctx,W,HH,t);
       const fr=new VideoFrame(cv,{timestamp:Math.round(n*1e6/FPS),duration:Math.round(1e6/FPS)}); venc.encode(fr,{keyFrame:n%60===0}); fr.close();
       while(venc.encodeQueueSize>6) await new Promise(r=>setTimeout(r,4));
       if(n%15===0){ $('prog').value=n/total*0.95; const el=(performance.now()-t0)/1000, left=el/(n+1)*(total-n); msg.textContent='輸出中 '+Math.round(n/total*100)+'%，大約還要 '+(left>90?Math.round(left/60)+' 分鐘':Math.round(left)+' 秒'); await new Promise(r=>setTimeout(r,0)); }
     }
-    await venc.flush(); venc.close();
+    await venc.flush(); venc.close(); for(const v of EVP.values()){ v.removeAttribute('src'); v.load(); }
     if(amode==='copy'){ msg.textContent='放入音樂…'; const sink=new cp.mb.EncodedPacketSink(cp.tr); let first=true, n=0;
       for await(const pk of sink.packets()){ if(pk.timestamp<0) continue; if(pk.timestamp>=endT) break; mux.addAudioChunkRaw(pk.data,'key',Math.round(pk.timestamp*1e6),Math.round(pk.duration*1e6),first?{decoderConfig:cp.cfg}:undefined); first=false; if(++n%400===0) await new Promise(r=>setTimeout(r,0)); } }
-    if(amode==='encode'){ const sr=buf.sampleRate, ch=acfg.cfg.numberOfChannels, nS=Math.min(buf.length,Math.round(endT*sr)), fade=Math.round(0.6*sr), needFade=endT<S.audio.dur-0.3; const chans=[]; for(let c=0;c<ch;c++) chans.push(buf.getChannelData(Math.min(c,buf.numberOfChannels-1)));
-      for(const sl of S.slots){ const c=sl.clip; if(!c.snd||!c.pcm||sl.t0>=endT) continue; const p=c.pcm, len=Math.min(sl.t1,endT)-sl.t0, o0=Math.round(sl.t0*sr), m=Math.round(len*sr), src0=inPoint(c,sl.t1-sl.t0)*p.sr, step=p.sr/sr*(c.speed||1), fd=Math.min(Math.round(0.012*sr),m>>1);
+    if(amode==='encode'){ const sr=buf.sampleRate, ch=acfg.cfg.numberOfChannels, nS=Math.min(buf.length,Math.round(endT*sr)), fade=Math.round((fadeEnd?Math.max(0.6,Math.min(3,S.endFade+S.endTail)):0.6)*sr), needFade=endT<S.audio.dur-0.3; const chans=[]; for(let c=0;c<ch;c++) chans.push(buf.getChannelData(Math.min(c,buf.numberOfChannels-1)));
+      for(const sl of S.slots){ const c=sl.clip; if(sl.cells||!c.snd||!c.pcm||sl.t0>=endT) continue; const p=c.pcm, len=Math.min(sl.t1,endT)-sl.t0, o0=Math.round(sl.t0*sr), m=Math.round(len*sr), src0=startOf(sl,c,sl.t1-sl.t0)*p.sr, step=p.sr/sr*spdOf(sl,c), fd=Math.min(Math.round(0.012*sr),m>>1);
         for(let cc=0;cc<ch;cc++){ const d=chans[cc], sd=p.ch[Math.min(cc,p.ch.length-1)]; for(let i=0;i<m&&o0+i<nS;i++){ const q=src0+i*step, j=Math.floor(q); if(j+1>=sd.length) break; let v=sd[j]+(sd[j+1]-sd[j])*(q-j); if(i<fd) v*=i/fd; else if(i>m-fd) v*=(m-i)/fd; const y=d[o0+i]+v; d[o0+i]=y>1?1:y<-1?-1:y; } } }
       let aErr=null; const aenc=new AudioEncoder({output:(cnk,meta)=>mux.addAudioChunk(cnk,meta), error:e=>aErr=e}); aenc.configure(acfg.cfg); const B=sr; // 1 s blocks
       for(let o=0;o<nS;o+=B){ const m=Math.min(B,nS-o), data=new Float32Array(m*ch); for(let c=0;c<ch;c++){ const d=chans[c]; for(let i=0;i<m;i++){ let v=d[o+i]; if(needFade&&o+i>nS-fade) v*=(nS-o-i)/fade; data[c*m+i]=v; } }
